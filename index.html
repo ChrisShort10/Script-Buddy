@@ -2148,21 +2148,20 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     async function importImageUrlToFilesManager(url) {
       let parsed;
       try { parsed = new URL(String(url || '').trim()); } catch (_) { throw new Error('Enter a complete image URL beginning with https://.'); }
-      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Only public HTTP or HTTPS image URLs are supported.');
-      let response;
-      try { response = await fetch(parsed.href, { mode: 'cors', credentials: 'omit', redirect: 'follow' }); }
-      catch (_) { throw new Error('This website blocks direct downloads (CORS). Try downloading the image to your device, then use Upload file.'); }
-      if (!response.ok) throw new Error(`The image website returned ${response.status}.`);
-      const blob = await response.blob();
-      const type = (blob.type || response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-      if (!/^image\/(png|jpeg|webp|gif)$/.test(type)) throw new Error('That address did not return a supported image (PNG, JPG, WEBP or GIF).');
-      if (blob.size > 8 * 1024 * 1024) throw new Error('Image is larger than the 8 MB limit.');
-      if (!blob.size) throw new Error('The downloaded image is empty.');
-      const last = decodeURIComponent(parsed.pathname.split('/').pop() || '').replace(/[^a-z0-9._-]/gi, '-');
-      const ext = type === 'image/jpeg' ? '.jpg' : type === 'image/png' ? '.png' : type === 'image/webp' ? '.webp' : '.gif';
-      const name = /\.(png|jpe?g|webp|gif)$/i.test(last) ? last : 'imported-image' + ext;
-      const file = new File([blob], name, { type });
-      return await uploadImageFileToWorker(file);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('Use a public HTTPS image address without embedded login details.');
+      const signedInUser = auth?.currentUser;
+      if (!signedInUser) throw new Error('Sign in to Firebase before importing images.');
+      const idToken = await signedInUser.getIdToken();
+      const endpoint = new URL('import-url', ONAIR_IMAGE_UPLOAD_ENDPOINT);
+      const response = await fetch(endpoint.href, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: parsed.href })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || `Remote image import failed (${response.status})`);
+      if (!payload.url || !/^https:\/\//i.test(payload.url)) throw new Error('Import service did not return a valid saved image URL.');
+      return payload;
     }
 
     async function importImageUrlFromFilesManager() {

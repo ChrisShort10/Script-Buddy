@@ -219,6 +219,11 @@
 .oa-block-layout-controls button.active{background:#4338ca;border-color:#818cf8;color:white;}
 .script-card.oa-block-selected{outline:2px solid #818cf8!important;outline-offset:2px;}
 @media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
+/* Expand the entire workspace when multi-column mode is selected. */
+#mainWorkspace.oa-wide-block-layout{width:100%!important;max-width:none!important;padding-left:clamp(12px,1.5vw,28px)!important;padding-right:clamp(12px,1.5vw,28px)!important;}
+#mainWorkspace.oa-wide-block-layout #blocksContainer{width:100%;max-width:none;}
+#mainWorkspace.oa-wide-block-layout #blocksContainer.oa-columns-2{grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+#mainWorkspace.oa-wide-block-layout #blocksContainer.oa-columns-3{grid-template-columns:repeat(3,minmax(0,1fr))!important;}
   </style>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
@@ -1785,6 +1790,8 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
 
       const container = document.getElementById("blocksContainer");
       const blockColumns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
+      const workspace = document.getElementById("mainWorkspace");
+      if (workspace) workspace.classList.toggle("oa-wide-block-layout", blockColumns > 1);
       container.className = (layoutMode === "compact" ? "space-y-2" : "space-y-4") + " oa-block-grid oa-columns-" + blockColumns;
       container.style.setProperty("--oa-block-columns", blockColumns);
       container.style.gridTemplateColumns = "repeat(" + blockColumns + ", minmax(0, 1fr))";

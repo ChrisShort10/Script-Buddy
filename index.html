@@ -219,6 +219,14 @@
 .oa-block-layout-controls button.active{background:#4338ca;border-color:#818cf8;color:white;}
 .script-card.oa-block-selected{outline:2px solid #818cf8!important;outline-offset:2px;}
 @media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
+/* Individual multi-column resize handles */
+#blocksContainer.oa-block-grid.oa-resizable-columns{position:relative;}
+.oa-column-resize-handle{position:absolute;top:0;bottom:0;width:14px;z-index:30;transform:translateX(-50%);cursor:col-resize;touch-action:none;display:flex;justify-content:center;align-items:flex-start;opacity:.55;}
+.oa-column-resize-handle:before{content:"";width:4px;height:100%;border-radius:8px;background:#6366f1;box-shadow:0 0 0 1px #a5b4fc55;transition:width .12s,background .12s;}
+.oa-column-resize-handle:hover,.oa-column-resize-handle:focus{opacity:1;outline:none;}
+.oa-column-resize-handle:hover:before,.oa-column-resize-handle:focus:before{width:7px;background:#a5b4fc;}
+.oa-column-resize-handle:after{content:"⋮";position:sticky;top:12px;margin-top:12px;margin-left:-7px;color:white;background:#4338ca;border:1px solid #a5b4fc;border-radius:5px;height:25px;line-height:21px;padding:0 2px;font-size:13px;}
+#blocksContainer.oa-resizing-columns{user-select:none;cursor:col-resize;}
 /* Expand the entire workspace when multi-column mode is selected. */
 #mainWorkspace.oa-wide-block-layout{width:100%!important;max-width:none!important;padding-left:clamp(12px,1.5vw,28px)!important;padding-right:clamp(12px,1.5vw,28px)!important;}
 #mainWorkspace.oa-wide-block-layout #blocksContainer{width:100%;max-width:none;}
@@ -1875,6 +1883,78 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           });
           container.appendChild(card);
         });
+      }
+
+      // Add independent drag handles between columns. Widths are stored as relative fr values.
+      container.querySelectorAll(".oa-column-resize-handle").forEach(el => el.remove());
+      container.classList.toggle("oa-resizable-columns", blockColumns > 1);
+      if (blockColumns > 1) {
+        let widths = Array.isArray(appState.blockColumnWidths) && appState.blockColumnWidths.length === blockColumns
+          ? appState.blockColumnWidths.map(Number) : Array(blockColumns).fill(1 / blockColumns);
+        if (widths.some(v => !Number.isFinite(v) || v <= 0)) widths = Array(blockColumns).fill(1 / blockColumns);
+        const totalWidth = widths.reduce((a,b) => a+b, 0);
+        widths = widths.map(v => v / totalWidth);
+        appState.blockColumnWidths = widths.slice();
+        const applyWidths = () => {
+          container.style.gridTemplateColumns = widths.map(v => v.toFixed(4) + "fr").join(" ");
+          const gap = parseFloat(getComputedStyle(container).columnGap) || 0;
+          const usable = Math.max(0, container.clientWidth - gap * (blockColumns - 1));
+          let cumulative = 0;
+          container.querySelectorAll(".oa-column-resize-handle").forEach((handle, i) => {
+            cumulative += widths[i];
+            handle.style.left = (cumulative * usable + gap * (i + 1)) + "px";
+          });
+        };
+        for (let i = 0; i < blockColumns - 1; i++) {
+          const handle = document.createElement("div");
+          handle.className = "oa-column-resize-handle";
+          handle.tabIndex = 0;
+          handle.setAttribute("role", "separator");
+          handle.setAttribute("aria-orientation", "vertical");
+          handle.setAttribute("aria-label", "Resize columns " + (i + 1) + " and " + (i + 2));
+          handle.title = "Drag to resize adjacent columns";
+          let startX = 0, startLeft = 0, startRight = 0, usableWidth = 1;
+          const begin = e => {
+            e.preventDefault(); e.stopPropagation();
+            startX = e.clientX; startLeft = widths[i]; startRight = widths[i + 1];
+            const gap = parseFloat(getComputedStyle(container).columnGap) || 0;
+            usableWidth = Math.max(1, container.clientWidth - gap * (blockColumns - 1));
+            container.classList.add("oa-resizing-columns");
+            handle.setPointerCapture?.(e.pointerId);
+          };
+          const move = e => {
+            if (!container.classList.contains("oa-resizing-columns")) return;
+            const min = blockColumns === 2 ? 0.18 : 0.16;
+            const delta = (e.clientX - startX) / usableWidth;
+            const combined = startLeft + startRight;
+            const nextLeft = Math.max(min, Math.min(combined - min, startLeft + delta));
+            widths[i] = nextLeft; widths[i + 1] = combined - nextLeft;
+            applyWidths();
+          };
+          const end = () => {
+            if (!container.classList.contains("oa-resizing-columns")) return;
+            container.classList.remove("oa-resizing-columns");
+            appState.blockColumnWidths = widths.slice();
+            saveAndSync();
+          };
+          handle.addEventListener("pointerdown", begin);
+          handle.addEventListener("pointermove", move);
+          handle.addEventListener("pointerup", end);
+          handle.addEventListener("pointercancel", end);
+          handle.addEventListener("keydown", e => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const min = blockColumns === 2 ? 0.18 : 0.16;
+            const combined = widths[i] + widths[i + 1];
+            const next = Math.max(min, Math.min(combined - min, widths[i] + (e.key === "ArrowRight" ? 0.02 : -0.02)));
+            widths[i] = next; widths[i + 1] = combined - next;
+            appState.blockColumnWidths = widths.slice(); applyWidths(); saveAndSync();
+          });
+          container.appendChild(handle);
+        }
+        applyWidths();
+      } else {
+        container.style.gridTemplateColumns = "1fr";
       }
 
       document.getElementById("timeTotal").textContent = formatTime(totalSecsAllHours);

@@ -1925,7 +1925,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             positionSelect.setAttribute("aria-label","Block position in column");
             const currentPosition=blockColumnPositions.get(String(block.id))?.row ?? 1;
             const targetBucket=columnBuckets[currentColumn] || [];
-            for(let p=1;p<=Math.max(targetBucket.length,currentPosition);p++){
+            for(let p=1;p<=Math.max(targetBucket.length+1,currentPosition);p++){
               const option=document.createElement("option");option.value=String(p);
               option.textContent="#" + p;option.selected=p===currentPosition;positionSelect.appendChild(option);
             }
@@ -2269,6 +2269,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       if(!target)return;
       const targetCol=Number.isInteger(Number(target.columnIndex))?Number(target.columnIndex):0;
       const bucket=hour.blocks.filter(b=>(Number.isInteger(Number(b.columnIndex))?Number(b.columnIndex):0)===targetCol);
+      bucket.sort((a,b)=>(Number.isInteger(Number(a.columnOrder))?Number(a.columnOrder):hour.blocks.indexOf(a))-(Number.isInteger(Number(b.columnOrder))?Number(b.columnOrder):hour.blocks.indexOf(b)));
       const targetPos=bucket.findIndex(b=>String(b.id)===String(toId));
       moveBlockToColumn(fromId,targetCol,targetPos+1);
     }

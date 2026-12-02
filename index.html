@@ -219,7 +219,11 @@
 .oa-block-layout-controls button.active{background:#4338ca;border-color:#818cf8;color:white;}
 .script-card.oa-block-selected{outline:2px solid #818cf8!important;outline-offset:2px;}
 @media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
-.oa-block-column-select{background:#09090b;color:#c7d2fe;border:1px solid #4f46e5;border-radius:6px;padding:4px 5px;font-size:10px;max-width:66px;cursor:pointer;}
+.oa-block-column-select,.oa-block-position-select{background:#09090b;color:#c7d2fe;border:1px solid #4f46e5;border-radius:6px;padding:4px 5px;font-size:10px;max-width:66px;cursor:pointer;}
+#blocksContainer.oa-block-grid.oa-columns-2,#blocksContainer.oa-block-grid.oa-columns-3{align-items:stretch!important;}
+#blocksContainer.oa-block-grid>.oa-block-column{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:12px;min-width:0;align-self:stretch;}
+#blocksContainer.oa-block-grid>.oa-block-column>.script-card{width:100%;margin:0;flex:0 0 auto;}
+.oa-block-column-drop-target{background:#312e8133;outline:2px dashed #818cf8;outline-offset:-4px;border-radius:12px;}
 /* Individual multi-column resize handles */
 #blocksContainer.oa-block-grid.oa-resizable-columns{position:relative;}
 .oa-column-resize-handle{position:absolute;top:0;bottom:0;width:14px;z-index:30;transform:translateX(-50%);cursor:col-resize;touch-action:none;display:flex;justify-content:center;align-items:flex-start;opacity:.55;}
@@ -1829,13 +1833,34 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       });
 
       const blockColumnPositions = new Map();
-      if (blockColumns > 1) {
-        const rowsByColumn = Array(blockColumns).fill(0);
-        (currentHour.blocks || []).forEach((b, i) => {
-          const savedColumn = Number.isInteger(Number(b.columnIndex)) ? Number(b.columnIndex) : (i % blockColumns);
-          const col = Math.max(0, Math.min(blockColumns - 1, savedColumn));
-          blockColumnPositions.set(String(b.id), { column: col, row: ++rowsByColumn[col] });
+      const columnBuckets = Array.from({length:blockColumns}, () => []);
+      (currentHour.blocks || []).forEach((b, i) => {
+        const savedColumn = Number.isInteger(Number(b.columnIndex)) ? Number(b.columnIndex) : (i % blockColumns);
+        const col = Math.max(0, Math.min(blockColumns - 1, savedColumn));
+        columnBuckets[col].push({block:b, originalIndex:i});
+      });
+      columnBuckets.forEach((bucket, col) => {
+        bucket.sort((a,b) => {
+          const ao = Number.isInteger(Number(a.block.columnOrder)) ? Number(a.block.columnOrder) : a.originalIndex;
+          const bo = Number.isInteger(Number(b.block.columnOrder)) ? Number(b.block.columnOrder) : b.originalIndex;
+          return ao - bo || a.originalIndex - b.originalIndex;
         });
+        bucket.forEach((entry, row) => {
+          blockColumnPositions.set(String(entry.block.id), {column:col,row:row+1});
+        });
+      });
+      const columnElements = [];
+      if (blockColumns > 1) {
+        for (let c=0;c<blockColumns;c++) {
+          const colEl=document.createElement("div");
+          colEl.className="oa-block-column";
+          colEl.dataset.columnIndex=String(c);
+          colEl.addEventListener("dragover",e=>{if(dragBlockId!=null){e.preventDefault();e.dataTransfer.dropEffect="move";colEl.classList.add("oa-column-drop-target");}});
+          colEl.addEventListener("dragleave",e=>{if(!colEl.contains(e.relatedTarget))colEl.classList.remove("oa-column-drop-target");});
+          colEl.addEventListener("drop",e=>{if(dragBlockId!=null){e.preventDefault();colEl.classList.remove("oa-column-drop-target");moveBlockToColumn(dragBlockId,c,columnBuckets[c].length+1);}});
+          columnElements.push(colEl);
+          container.appendChild(colEl);
+        }
       }
 
       if (!currentHour.blocks || currentHour.blocks.length === 0) {
@@ -1852,10 +1877,6 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           card.className = `script-card group relative rounded-xl bg-zinc-900/80 border border-zinc-800 transition-all ${padClass} ${block.blackout ? 'block-blackout' : ''}`;
           card.draggable = false;
           card.dataset.blockId = block.id;
-          if (blockColumns > 1) {
-            const position = blockColumnPositions.get(String(block.id));
-            if (position) { card.style.gridColumn = String(position.column + 1); card.style.gridRow = String(position.row); }
-          }
           if (String(selectedBlockId) === String(block.id)) card.classList.add('oa-block-selected');
           card.addEventListener('click', e => {
             if (e.target.closest('button')) return;
@@ -1898,6 +1919,18 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             }
             columnSelect.addEventListener('change', e => moveBlockToColumn(block.id, Number(e.target.value)));
             toolbar?.appendChild(columnSelect);
+            const positionSelect=document.createElement("select");
+            positionSelect.className="oa-block-position-select";
+            positionSelect.title="Move this block to a different row";
+            positionSelect.setAttribute("aria-label","Block position in column");
+            const currentPosition=blockColumnPositions.get(String(block.id))?.row ?? 1;
+            const targetBucket=columnBuckets[currentColumn] || [];
+            for(let p=1;p<=Math.max(targetBucket.length,currentPosition);p++){
+              const option=document.createElement("option");option.value=String(p);
+              option.textContent="#" + p;option.selected=p===currentPosition;positionSelect.appendChild(option);
+            }
+            positionSelect.addEventListener("change",e=>moveBlockToColumn(block.id,currentColumn,Number(e.target.value)));
+            toolbar?.appendChild(positionSelect);
           }
           const dragHandle = card.querySelector('.drag-handle');
           dragHandle?.addEventListener('dragstart', e => {
@@ -1911,7 +1944,12 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             card.classList.remove('opacity-40', 'drag-over');
             container.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
           });
-          container.appendChild(card);
+          if (blockColumns > 1) {
+            const col = blockColumnPositions.get(String(block.id))?.column ?? 0;
+            (columnElements[col] || container).appendChild(card);
+          } else {
+            container.appendChild(card);
+          }
         });
       }
 
@@ -2202,31 +2240,37 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       selectedBlockId = copy.id; saveAndSync(); render(); scrollToBlockAfterRender(copy.id); return true;
     }
 
-    function moveBlockToColumn(id, targetColumn) {
-      const columns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
-      if (columns <= 1) return;
-      const hour = getActiveHour(); if (!hour || !Array.isArray(hour.blocks)) return;
-      const target = Number(targetColumn);
-      if (!Number.isInteger(target) || target < 0 || target >= columns) return;
-      const block = hour.blocks.find(b => String(b.id) === String(id));
-      if (!block) return;
-      hour.blocks.forEach((b, i) => { if (!Number.isInteger(Number(b.columnIndex))) b.columnIndex = i % columns; });
-      if (Number(block.columnIndex) === target) return;
-      block.columnIndex = target;
-      selectedBlockId = block.id;
-      saveAndSync(); render(); scrollToBlockAfterRender(block.id);
+    function moveBlockToColumn(id, targetColumn, targetPosition) {
+      const columns=Math.max(1,Math.min(3,Number(appState.blockColumns||1)));
+      if(columns<=1)return;
+      const hour=getActiveHour();if(!hour||!Array.isArray(hour.blocks))return;
+      const block=hour.blocks.find(b=>String(b.id)===String(id));if(!block)return;
+      const buckets=Array.from({length:columns},()=>[]);
+      hour.blocks.forEach((b,i)=>{
+        const c=Number.isInteger(Number(b.columnIndex))?Math.max(0,Math.min(columns-1,Number(b.columnIndex))):(i%columns);
+        buckets[c].push(b);
+      });
+      buckets.forEach(bucket=>bucket.sort((a,b)=>(Number(a.columnOrder)||0)-(Number(b.columnOrder)||0)));
+      const target=Math.max(0,Math.min(columns-1,Number(targetColumn)));
+      const source=buckets.findIndex(bucket=>bucket.some(b=>String(b.id)===String(id)));
+      if(source<0)return;
+      buckets[source]=buckets[source].filter(b=>String(b.id)!==String(id));
+      const pos=Math.max(0,Math.min(buckets[target].length,Number.isFinite(Number(targetPosition))?Number(targetPosition)-1:buckets[target].length));
+      buckets[target].splice(pos,0,block);
+      buckets.forEach((bucket,c)=>bucket.forEach((b,i)=>{b.columnIndex=c;b.columnOrder=i;}));
+      selectedBlockId=block.id;
+      saveAndSync();render();scrollToBlockAfterRender(block.id);
     }
 
-    function reorderBlockByDrop(fromId, toId) {
-      const hour=getActiveHour(); if (!hour || fromId == null || fromId === toId) return;
-      const from=hour.blocks.findIndex(b=>String(b.id)===String(fromId)); const to=hour.blocks.findIndex(b=>String(b.id)===String(toId));
-      if (from<0 || to<0) return;
-      const columns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
-      if (columns > 1) {
-        hour.blocks.forEach((b, i) => { if (!Number.isInteger(Number(b.columnIndex))) b.columnIndex = i % columns; });
-        hour.blocks[from].columnIndex = hour.blocks[to].columnIndex;
-      }
-      const [item]=hour.blocks.splice(from,1); hour.blocks.splice(to,0,item); saveAndSync(); render();
+    function reorderBlockByDrop(fromId,toId) {
+      const hour=getActiveHour();if(!hour||fromId==null||fromId===toId)return;
+      const columns=Math.max(1,Math.min(3,Number(appState.blockColumns||1)));
+      const target=hour.blocks.find(b=>String(b.id)===String(toId));
+      if(!target)return;
+      const targetCol=Number.isInteger(Number(target.columnIndex))?Number(target.columnIndex):0;
+      const bucket=hour.blocks.filter(b=>(Number.isInteger(Number(b.columnIndex))?Number(b.columnIndex):0)===targetCol);
+      const targetPos=bucket.findIndex(b=>String(b.id)===String(toId));
+      moveBlockToColumn(fromId,targetCol,targetPos+1);
     }
 
     function duplicateBlock(id) {

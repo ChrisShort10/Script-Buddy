@@ -219,6 +219,7 @@
 .oa-block-layout-controls button.active{background:#4338ca;border-color:#818cf8;color:white;}
 .script-card.oa-block-selected{outline:2px solid #818cf8!important;outline-offset:2px;}
 @media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
+.oa-block-column-select{background:#09090b;color:#c7d2fe;border:1px solid #4f46e5;border-radius:6px;padding:4px 5px;font-size:10px;max-width:66px;cursor:pointer;}
 /* Individual multi-column resize handles */
 #blocksContainer.oa-block-grid.oa-resizable-columns{position:relative;}
 .oa-column-resize-handle{position:absolute;top:0;bottom:0;width:14px;z-index:30;transform:translateX(-50%);cursor:col-resize;touch-action:none;display:flex;justify-content:center;align-items:flex-start;opacity:.55;}
@@ -1827,6 +1828,16 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         });
       });
 
+      const blockColumnPositions = new Map();
+      if (blockColumns > 1) {
+        const rowsByColumn = Array(blockColumns).fill(0);
+        (currentHour.blocks || []).forEach((b, i) => {
+          const savedColumn = Number.isInteger(Number(b.columnIndex)) ? Number(b.columnIndex) : (i % blockColumns);
+          const col = Math.max(0, Math.min(blockColumns - 1, savedColumn));
+          blockColumnPositions.set(String(b.id), { column: col, row: ++rowsByColumn[col] });
+        });
+      }
+
       if (!currentHour.blocks || currentHour.blocks.length === 0) {
         container.innerHTML = `<div class="text-center py-12 border border-dashed border-zinc-800 rounded-xl text-zinc-500 text-sm">No blocks in <strong>${escapeHtml(currentHour.title)}</strong> yet.</div>`;
       } else {
@@ -1841,6 +1852,10 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           card.className = `script-card group relative rounded-xl bg-zinc-900/80 border border-zinc-800 transition-all ${padClass} ${block.blackout ? 'block-blackout' : ''}`;
           card.draggable = false;
           card.dataset.blockId = block.id;
+          if (blockColumns > 1) {
+            const position = blockColumnPositions.get(String(block.id));
+            if (position) { card.style.gridColumn = String(position.column + 1); card.style.gridRow = String(position.row); }
+          }
           if (String(selectedBlockId) === String(block.id)) card.classList.add('oa-block-selected');
           card.addEventListener('click', e => {
             if (e.target.closest('button')) return;
@@ -1869,6 +1884,21 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             </div>
             <div class="mt-2.5 pt-2 border-t border-zinc-800/60 flex items-center justify-between text-[11px] mono text-zinc-500"><span><span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${typeMeta.className} not-italic">${typeMeta.icon} ${typeMeta.label}</span> &nbsp;#${idx + 1} &bull; ${block.manualSecs != null ? 'FIXED' : 'EST.'} <strong class="text-zinc-300">${formatTime(blockSecs)}</strong></span><span class="text-zinc-600">⠿ HANDLE TO MOVE</span></div>
           `;
+          if (blockColumns > 1) {
+            const toolbar = card.querySelector('.drag-handle')?.parentElement;
+            const columnSelect = document.createElement('select');
+            columnSelect.className = 'oa-block-column-select';
+            columnSelect.setAttribute('aria-label', 'Move block to column');
+            columnSelect.title = 'Move this block to another column';
+            const currentColumn = blockColumnPositions.get(String(block.id))?.column ?? 0;
+            for (let c = 0; c < blockColumns; c++) {
+              const option = document.createElement('option'); option.value = String(c);
+              option.textContent = 'Col ' + (c + 1); option.selected = c === currentColumn;
+              columnSelect.appendChild(option);
+            }
+            columnSelect.addEventListener('change', e => moveBlockToColumn(block.id, Number(e.target.value)));
+            toolbar?.appendChild(columnSelect);
+          }
           const dragHandle = card.querySelector('.drag-handle');
           dragHandle?.addEventListener('dragstart', e => {
             dragBlockId = block.id;
@@ -2172,10 +2202,30 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       selectedBlockId = copy.id; saveAndSync(); render(); scrollToBlockAfterRender(copy.id); return true;
     }
 
+    function moveBlockToColumn(id, targetColumn) {
+      const columns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
+      if (columns <= 1) return;
+      const hour = getActiveHour(); if (!hour || !Array.isArray(hour.blocks)) return;
+      const target = Number(targetColumn);
+      if (!Number.isInteger(target) || target < 0 || target >= columns) return;
+      const block = hour.blocks.find(b => String(b.id) === String(id));
+      if (!block) return;
+      hour.blocks.forEach((b, i) => { if (!Number.isInteger(Number(b.columnIndex))) b.columnIndex = i % columns; });
+      if (Number(block.columnIndex) === target) return;
+      block.columnIndex = target;
+      selectedBlockId = block.id;
+      saveAndSync(); render(); scrollToBlockAfterRender(block.id);
+    }
+
     function reorderBlockByDrop(fromId, toId) {
       const hour=getActiveHour(); if (!hour || fromId == null || fromId === toId) return;
       const from=hour.blocks.findIndex(b=>String(b.id)===String(fromId)); const to=hour.blocks.findIndex(b=>String(b.id)===String(toId));
       if (from<0 || to<0) return;
+      const columns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
+      if (columns > 1) {
+        hour.blocks.forEach((b, i) => { if (!Number.isInteger(Number(b.columnIndex))) b.columnIndex = i % columns; });
+        hour.blocks[from].columnIndex = hour.blocks[to].columnIndex;
+      }
       const [item]=hour.blocks.splice(from,1); hour.blocks.splice(to,0,item); saveAndSync(); render();
     }
 

@@ -696,6 +696,13 @@
         <p id="oaFilesStatus" class="text-[11px] text-zinc-500" aria-live="polite">Loading your image library…</p>
       </div>
       <div id="oaFilesGrid" class="p-3 sm:p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 content-start"><div class="col-span-full text-center text-xs text-zinc-500 py-8">Loading images…</div></div>
+      <section class="mx-3 sm:mx-4 mb-3 rounded-lg border border-violet-800/70 bg-violet-950/20 p-3 space-y-2">
+        <div><div class="text-xs font-semibold text-violet-200">Import a document</div><p class="text-[11px] text-zinc-400">Extract text from PDF weather reports or Word flight and passenger lists. Preview it before adding it as a new block to the active hour.</p></div>
+        <input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" />
+        <p id="oaDocumentImportStatus" class="text-[11px] text-zinc-400" aria-live="polite">PDF and DOCX supported. Scanned PDFs may require OCR.</p>
+        <textarea id="oaDocumentImportPreview" rows="7" placeholder="Extracted document text will appear here…" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200 font-mono"></textarea>
+        <div class="flex flex-wrap justify-end gap-2"><button id="oaDocumentImportClear" type="button" class="hidden px-3 py-2 rounded bg-zinc-800 text-xs text-zinc-200">Clear</button><button id="oaDocumentImportInsert" type="button" disabled class="px-3 py-2 rounded bg-violet-700 disabled:opacity-40 text-xs font-semibold text-white">Add as new block</button></div>
+      </section>
       <footer class="p-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2"><span id="oaFilesSelectionHint" class="text-[11px] text-zinc-500">Open from a block editor to insert an image directly.</span><button type="button" onclick="closeFilesManager()" class="px-4 py-2 rounded bg-zinc-800 text-sm text-zinc-200">Done</button></footer>
     </section>
   </div>
@@ -2329,6 +2336,131 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       refreshFilesManager();
     }
     function closeFilesManager() { document.getElementById('oaFilesManagerModal')?.classList.add('hidden'); }
+
+    // ===== ONAIR DOCUMENT IMPORT MODULE: START =====
+    let oaImportedDocumentText = '';
+    let oaImportedDocumentName = '';
+    const oaDocumentLibraries = {
+      pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+      docx: 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js'
+    };
+    function oaLoadDocumentLibrary(kind) {
+      const globalName = kind === 'pdf' ? 'pdfjsLib' : 'mammoth';
+      if (window[globalName]) return Promise.resolve(window[globalName]);
+      if (window['oaLoading_' + kind]) return window['oaLoading_' + kind];
+      window['oaLoading_' + kind] = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = oaDocumentLibraries[kind];
+        script.onload = () => window[globalName] ? resolve(window[globalName]) : reject(new Error('The ' + kind.toUpperCase() + ' library did not initialise.'));
+        script.onerror = () => reject(new Error('Could not load the ' + kind.toUpperCase() + ' reader. Check your internet connection and try again.'));
+        document.head.appendChild(script);
+      });
+      return window['oaLoading_' + kind];
+    }
+    function oaSetDocumentImportStatus(message, isError = false) {
+      const el = document.getElementById('oaDocumentImportStatus');
+      if (el) { el.textContent = message; el.classList.toggle('text-rose-300', isError); }
+    }
+    function oaDocxHtmlToText(html) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const parts = [];
+      const walk = node => {
+        if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
+        if (node.nodeType !== Node.ELEMENT_NODE) return '';
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'table') {
+          const rows = [...node.querySelectorAll('tr')].map(row => [...row.children].map(cell => cell.textContent.trim().replace(/\\s+/g, ' ')).join(' | '));
+          return '\\n' + rows.join('\\n') + '\\n';
+        }
+        if (tag === 'br') return '\\n';
+        const content = [...node.childNodes].map(walk).join('');
+        if (/^h[1-6]$/.test(tag)) return '\\n' + content.trim() + '\\n' + '='.repeat(Math.min(30, Math.max(3, content.trim().length))) + '\\n';
+        if (tag === 'p' || tag === 'div') return content.trim() ? content.trim() + '\\n' : '';
+        if (tag === 'li') return '• ' + content.trim() + '\\n';
+        return content;
+      };
+      return [...doc.body.childNodes].map(walk).join('').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
+    }
+    async function oaExtractPdf(file) {
+      const pdfjs = await oaLoadDocumentLibrary('pdf');
+      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const data = new Uint8Array(await file.arrayBuffer());
+      const pdf = await pdfjs.getDocument({ data }).promise;
+      const pages = [];
+      for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+        oaSetDocumentImportStatus('Reading PDF page ' + pageNo + ' of ' + pdf.numPages + '…');
+        const page = await pdf.getPage(pageNo);
+        const content = await page.getTextContent();
+        const lines = [];
+        for (const item of content.items) {
+          if (!item.str) continue;
+          const y = Math.round(item.transform?.[5] || 0);
+          let line = lines.find(entry => Math.abs(entry.y - y) <= 3);
+          if (!line) { line = { y, items: [] }; lines.push(line); }
+          line.items.push({ x: item.transform?.[4] || 0, text: item.str });
+        }
+        const text = lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').trim()).filter(Boolean).join('\\n');
+        pages.push('--- Page ' + pageNo + ' ---\\n' + text);
+      }
+      const result = pages.join('\\n\\n');
+      if (!result.replace(/--- Page \\d+ ---/g, '').trim()) throw new Error('No selectable text was found. This may be a scanned PDF; OCR support is not included yet.');
+      return result;
+    }
+    async function oaExtractDocx(file) {
+      const mammoth = await oaLoadDocumentLibrary('docx');
+      const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+      const text = oaDocxHtmlToText(result.value);
+      if (!text) throw new Error('No readable text was found in this Word document.');
+      return text;
+    }
+    async function oaHandleDocumentImport(file) {
+      if (!file) return;
+      const preview = document.getElementById('oaDocumentImportPreview');
+      const insert = document.getElementById('oaDocumentImportInsert');
+      oaImportedDocumentText = ''; oaImportedDocumentName = file.name;
+      if (preview) { preview.value = ''; preview.classList.remove('hidden'); }
+      if (insert) insert.disabled = true;
+      const ext = file.name.split('.').pop().toLowerCase();
+      try {
+        oaSetDocumentImportStatus('Preparing ' + file.name + '…');
+        if (ext === 'pdf' || file.type === 'application/pdf') oaImportedDocumentText = await oaExtractPdf(file);
+        else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') oaImportedDocumentText = await oaExtractDocx(file);
+        else throw new Error('Please choose a PDF or DOCX file. Legacy .doc files are not supported.');
+        if (preview) preview.value = oaImportedDocumentText;
+        if (insert) insert.disabled = !oaImportedDocumentText.trim();
+        oaSetDocumentImportStatus('Extracted text from ' + file.name + '. Review or edit it below, then add it to the active hour.');
+      } catch (error) {
+        console.error('Document import failed:', error);
+        oaSetDocumentImportStatus(error.message || 'Could not read this document.', true);
+      }
+    }
+    function oaInsertImportedDocument() {
+      const preview = document.getElementById('oaDocumentImportPreview');
+      const text = (preview?.value || oaImportedDocumentText).trim();
+      if (!text) return;
+      const hour = getActiveHour();
+      if (!hour) { oaSetDocumentImportStatus('Select an active hour before importing.', true); return; }
+      hour.blocks.push({ id: Date.now(), rawText: '# ' + oaImportedDocumentName + '\\n\\n' + text, blackout: false, manualSecs: null, blockType: 'other' });
+      saveAndSync(); render();
+      oaSetDocumentImportStatus('Added ' + oaImportedDocumentName + ' as a new block.');
+      oaImportedDocumentText = '';
+      if (preview) { preview.value = ''; preview.classList.add('hidden'); }
+      const input = document.getElementById('oaDocumentImportInput'); if (input) input.value = '';
+      const button = document.getElementById('oaDocumentImportInsert'); if (button) button.disabled = true;
+    }
+    document.addEventListener('change', event => { if (event.target?.id === 'oaDocumentImportInput') oaHandleDocumentImport(event.target.files?.[0]); });
+    document.addEventListener('click', event => {
+      if (event.target?.id === 'oaDocumentImportInsert') oaInsertImportedDocument();
+      if (event.target?.id === 'oaDocumentImportClear') {
+        oaImportedDocumentText = ''; oaImportedDocumentName = '';
+        const p = document.getElementById('oaDocumentImportPreview'); if (p) { p.value = ''; p.classList.add('hidden'); }
+        const i = document.getElementById('oaDocumentImportInput'); if (i) i.value = '';
+        const b = document.getElementById('oaDocumentImportInsert'); if (b) b.disabled = true;
+        oaSetDocumentImportStatus('PDF and DOCX supported. Scanned PDFs may require OCR.');
+      }
+    });
+    // ===== ONAIR DOCUMENT IMPORT MODULE: END =====
+
     async function refreshFilesManager() {
       const grid = document.getElementById('oaFilesGrid');
       if (grid) grid.innerHTML = '<div class="col-span-full text-center text-xs text-zinc-500 py-8">Loading images…</div>';

@@ -205,6 +205,20 @@
     .oa-image-editor-disabled #oaImageEditorToolbar { display: none !important; }
     /* ===== ONAIR IMAGE EDITOR MODULE: CSS END ===== */
   /* ONAIR PRODUCTION SUITE CSS */ #oaProductionLauncher{position:fixed;right:16px;bottom:18px;z-index:115;background:#4f46e5;color:white;border:1px solid #818cf8;border-radius:999px;padding:11px 16px;font-weight:700;font-size:12px;box-shadow:0 8px 30px #0009}#oaProductionSuite{position:fixed;inset:0;z-index:180;background:#000b;display:none;align-items:center;justify-content:center;padding:12px;color:#f4f4f5}#oaProductionSuite.open{display:flex}#oaProductionSuite .shell{width:min(1050px,100%);height:min(92dvh,850px);background:#09090b;border:1px solid #3f3f46;border-radius:15px;display:flex;flex-direction:column;overflow:hidden}#oaProductionSuite .head,#oaProductionSuite .tabs{padding:12px 16px;border-bottom:1px solid #27272a;display:flex;gap:7px;align-items:center;flex-wrap:wrap}#oaProductionSuite .tabs{overflow-x:auto}#oaProductionSuite button{background:#27272a;border:1px solid #52525b;color:#eee;border-radius:7px;padding:7px 10px;font-size:11px}#oaProductionSuite button.active,#oaProductionSuite button.primary{background:#4338ca;border-color:#818cf8}#oaProductionSuite .body{padding:15px;overflow:auto;flex:1}#oaProductionSuite .panel{background:#18181b;border:1px solid #3f3f46;border-radius:10px;padding:13px;margin-bottom:10px}#oaProductionSuite input{background:#09090b;border:1px solid #52525b;border-radius:6px;color:white;padding:7px;max-width:100%;font-size:12px}#oaProductionSuite .muted{color:#a1a1aa;font-size:11px}#oaProductionSuite .row{display:grid;grid-template-columns:58px minmax(0,1fr) 85px 60px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #27272a}#oaPresenterView{display:none;position:fixed;inset:0;z-index:220;background:#050505;color:white;overflow:auto;padding:7vh 8vw}#oaPresenterView.open{display:block}#oaPresenterView article{max-width:1100px;margin:auto;font-size:clamp(25px,4vw,52px);line-height:1.55}#oaPresenterView img{max-height:35vh;width:auto}#oaCommandView{display:none;position:fixed;inset:0;z-index:230;background:#000b;justify-content:center;align-items:flex-start;padding:12vh 12px}#oaCommandView.open{display:flex}#oaCommandView>div{width:min(600px,100%);background:#18181b;border:1px solid #52525b;border-radius:12px;padding:12px}#oaCommandView input{width:100%;background:#09090b;color:white;padding:10px;border:1px solid #52525b;border-radius:7px}#oaSaveBadge{position:fixed;left:10px;bottom:10px;z-index:110;background:#18181b;border:1px solid #3f3f46;border-radius:6px;padding:5px 8px;color:#a1a1aa;font-size:10px}body.oa-focus header,body.oa-focus #mainWorkspace> :not(#blocksContainer){opacity:.12}body.oa-focus header:hover,body.oa-focus #mainWorkspace> :not(#blocksContainer):hover{opacity:1}@media(max-width:650px){#oaProductionLauncher{right:9px;bottom:60px}#oaProductionSuite .shell{height:96dvh}#oaProductionSuite .body{padding:9px}#oaProductionSuite .row{grid-template-columns:43px minmax(0,1fr) 70px}}
+  /* ONAIR MULTI-COLUMN BLOCK LAYOUT */
+#blocksContainer.oa-block-grid{display:grid!important;align-items:start;gap:12px;grid-template-columns:repeat(var(--oa-block-columns,1),minmax(0,1fr));}
+#blocksContainer.oa-block-grid>.script-card{min-width:0;width:100%;height:fit-content;overflow-wrap:anywhere;}
+#blocksContainer.oa-block-grid .script-text-area{min-width:0;overflow-wrap:anywhere;}
+#blocksContainer.oa-block-grid .script-card>div:first-child{flex-wrap:wrap;}
+#blocksContainer.oa-block-grid .script-card>div:first-child>div:last-child{flex-wrap:wrap;opacity:1;}
+#blocksContainer.oa-block-grid .script-card button{font-size:10px;padding:4px 6px;}
+#blocksContainer.oa-block-grid.oa-columns-3 .script-text-area{font-size:clamp(11px,1.1vw,15px)!important;line-height:1.4;}
+#blocksContainer.oa-block-grid.oa-columns-2 .script-text-area{font-size:clamp(13px,1.35vw,17px)!important;}
+.oa-block-layout-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 12px;padding:8px 10px;background:#18181b;border:1px solid #3f3f46;border-radius:9px;}
+.oa-block-layout-controls button{padding:5px 10px;border:1px solid #52525b;border-radius:6px;background:#27272a;color:#d4d4d8;font-size:11px;}
+.oa-block-layout-controls button.active{background:#4338ca;border-color:#818cf8;color:white;}
+.script-card.oa-block-selected{outline:2px solid #818cf8!important;outline-offset:2px;}
+@media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
   </style>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
@@ -728,6 +742,8 @@
     let chronoPaused = false;
     let currentResearchTab = "ai";
     let dragBlockId = null;
+    let selectedBlockId = null;
+    let copiedBlockPayload = null;
     let undoStack = [];
     let redoStack = [];
     let historyCurrentState = null;
@@ -1768,7 +1784,23 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       });
 
       const container = document.getElementById("blocksContainer");
-      container.className = layoutMode === "compact" ? "space-y-2" : "space-y-4";
+      const blockColumns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
+      container.className = (layoutMode === "compact" ? "space-y-2" : "space-y-4") + " oa-block-grid oa-columns-" + blockColumns;
+      container.style.setProperty("--oa-block-columns", blockColumns);
+      container.style.gridTemplateColumns = "repeat(" + blockColumns + ", minmax(0, 1fr))";
+      let layoutControls = document.getElementById("oaBlockLayoutControls");
+      if (layoutControls) layoutControls.remove();
+      layoutControls = document.createElement("div");
+      layoutControls.id = "oaBlockLayoutControls";
+      layoutControls.className = "oa-block-layout-controls";
+      layoutControls.innerHTML = '<span style="font-size:11px;color:#a1a1aa;margin-right:4px">Block columns</span>' + [1,2,3].map(n => '<button type="button" data-oa-columns="' + n + '" class="' + (n === blockColumns ? 'active' : '') + '">' + n + ' column' + (n > 1 ? 's' : '') + '</button>').join('') + '<span style="font-size:10px;color:#71717a;margin-left:auto">Select a block · Ctrl+C / Ctrl+V · Ctrl+Shift+↑ to top</span>';
+      container.parentNode.insertBefore(layoutControls, container);
+      layoutControls.addEventListener("click", e => {
+        const button = e.target.closest("[data-oa-columns]");
+        if (!button) return;
+        appState.blockColumns = Number(button.dataset.oaColumns);
+        saveAndSync(); render();
+      });
       container.innerHTML = "";
 
       let totalSecsAllHours = 0;
@@ -1794,6 +1826,12 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           card.className = `script-card group relative rounded-xl bg-zinc-900/80 border border-zinc-800 transition-all ${padClass} ${block.blackout ? 'block-blackout' : ''}`;
           card.draggable = false;
           card.dataset.blockId = block.id;
+          if (String(selectedBlockId) === String(block.id)) card.classList.add('oa-block-selected');
+          card.addEventListener('click', e => {
+            if (e.target.closest('button')) return;
+            selectedBlockId = block.id;
+            container.querySelectorAll('.script-card').forEach(el => el.classList.toggle('oa-block-selected', String(el.dataset.blockId) === String(block.id)));
+          });
           card.addEventListener('dragover', e => { if (dragBlockId != null) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; card.classList.add('drag-over'); } });
           card.addEventListener('dragleave', e => { if (!card.contains(e.relatedTarget)) card.classList.remove('drag-over'); });
           card.addEventListener('drop', e => { if (dragBlockId != null) { e.preventDefault(); card.classList.remove('drag-over'); reorderBlockByDrop(dragBlockId, block.id); } });
@@ -1807,8 +1845,10 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
                 <button onclick="openBlockModal('edit', ${block.id})" class="px-2 py-1 bg-zinc-800 text-indigo-400 rounded text-[11px]">Edit</button>
                 <button onclick="clearReaderBlockFormatting(${block.id})" class="px-2 py-1 bg-zinc-800 hover:bg-rose-950 text-rose-300 rounded text-[11px]" title="Remove all formatting from this block">Aa−</button>
                 <button onclick="duplicateBlock(${block.id})" class="px-2 py-1 bg-zinc-800 text-emerald-300 rounded text-[11px]" title="Duplicate block">＋</button>
-                <button onclick="moveBlock(${block.id}, -1)" class="px-1.5 py-1 bg-zinc-800 text-zinc-300 rounded text-xs">▲</button>
-                <button onclick="moveBlock(${block.id}, 1)" class="px-1.5 py-1 bg-zinc-800 text-zinc-300 rounded text-xs">▼</button>
+                <button onclick="moveBlockToTop(${block.id})" class="px-1.5 py-1 bg-zinc-800 text-amber-300 rounded text-xs" title="Bring to top · Ctrl+Shift+↑">⇈</button>
+                <button onclick="moveBlock(${block.id}, -1)" class="px-1.5 py-1 bg-zinc-800 text-zinc-300 rounded text-xs" title="Move up">▲</button>
+                <button onclick="moveBlock(${block.id}, 1)" class="px-1.5 py-1 bg-zinc-800 text-zinc-300 rounded text-xs" title="Move down">▼</button>
+                <button onclick="copyBlock(${block.id})" class="px-1.5 py-1 bg-zinc-800 text-sky-300 rounded text-xs" title="Copy block · Ctrl+C">⧉</button>
                 <button onclick="deleteBlock(${block.id})" class="px-1.5 py-1 bg-red-950/60 text-red-400 rounded text-xs">🗑</button>
               </div>
             </div>
@@ -2006,13 +2046,43 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       return ({link:{icon:'🎙',label:'LINK',className:'bg-indigo-950 text-indigo-300'},music:{icon:'🎵',label:'MUSIC',className:'bg-emerald-950 text-emerald-300'},news:{icon:'📰',label:'NEWS',className:'bg-sky-950 text-sky-300'},ad:{icon:'📢',label:'AD / PROMO',className:'bg-amber-950 text-amber-300'},bed:{icon:'🎚',label:'BED / STING',className:'bg-fuchsia-950 text-fuchsia-300'},interview:{icon:'🎧',label:'INTERVIEW',className:'bg-cyan-950 text-cyan-300'},production:{icon:'🛠',label:'PRODUCTION',className:'bg-orange-950 text-orange-300'},other:{icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'}})[type] || {icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'};
     }
 
+    function scrollToBlockAfterRender(id) {
+      requestAnimationFrame(() => {
+        const card = Array.from(document.querySelectorAll('.script-card')).find(el => String(el.dataset.blockId) === String(id));
+        if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); card.classList.add('oa-block-selected'); }
+      });
+    }
     function moveBlock(id, direction) {
       const hour = getActiveHour(); if (!hour) return;
-      const idx = hour.blocks.findIndex(b => b.id === id);
+      const idx = hour.blocks.findIndex(b => String(b.id) === String(id));
       if (idx + direction >= 0 && idx + direction < hour.blocks.length) {
         const item = hour.blocks.splice(idx, 1)[0]; hour.blocks.splice(idx + direction, 0, item);
-        saveAndSync(); render();
+        selectedBlockId = item.id; saveAndSync(); render(); scrollToBlockAfterRender(item.id);
       }
+    }
+    function moveBlockToTop(id) {
+      const hour = getActiveHour(); if (!hour) return;
+      const idx = hour.blocks.findIndex(b => String(b.id) === String(id));
+      if (idx <= 0) { scrollToBlockAfterRender(id); return; }
+      const item = hour.blocks.splice(idx, 1)[0]; hour.blocks.unshift(item);
+      selectedBlockId = item.id; saveAndSync(); render(); scrollToBlockAfterRender(item.id);
+    }
+    function copyBlock(id) {
+      const hour = getActiveHour(); if (!hour) return;
+      const block = hour.blocks.find(b => String(b.id) === String(id));
+      if (!block) return;
+      copiedBlockPayload = cloneAppState(block); selectedBlockId = block.id;
+      const status = document.getElementById('syncStatus');
+      if (status) status.textContent = 'BLOCK COPIED · switch hour and press Ctrl+V';
+    }
+    function pasteCopiedBlock() {
+      const hour = getActiveHour(); if (!hour || !copiedBlockPayload) return false;
+      const copy = cloneAppState(copiedBlockPayload);
+      copy.id = Date.now() + Math.floor(Math.random() * 100000);
+      hour.blocks = hour.blocks || [];
+      const selectedIndex = hour.blocks.findIndex(b => String(b.id) === String(selectedBlockId));
+      hour.blocks.splice(selectedIndex >= 0 ? selectedIndex + 1 : hour.blocks.length, 0, copy);
+      selectedBlockId = copy.id; saveAndSync(); render(); scrollToBlockAfterRender(copy.id); return true;
     }
 
     function reorderBlockByDrop(fromId, toId) {
@@ -2337,6 +2407,16 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       const editing=['input','textarea','select'].includes(tag) || e.target?.isContentEditable;
       if((e.ctrlKey||e.metaKey) && !editing && e.key.toLowerCase()==='z') { e.preventDefault(); e.shiftKey ? redoStudioChange() : undoStudioChange(); }
       else if((e.ctrlKey||e.metaKey) && !editing && e.key.toLowerCase()==='y') { e.preventDefault(); redoStudioChange(); }
+      else if((e.ctrlKey||e.metaKey) && !editing && e.key.toLowerCase()==='c') {
+        const selected = selectedBlockId ?? e.target?.closest?.('.script-card')?.dataset.blockId;
+        if (selected != null && !window.getSelection()?.toString()) { e.preventDefault(); copyBlock(selected); }
+      }
+      else if((e.ctrlKey||e.metaKey) && !editing && e.key.toLowerCase()==='v') {
+        if (copiedBlockPayload) { e.preventDefault(); pasteCopiedBlock(); }
+      }
+      else if((e.ctrlKey||e.metaKey) && e.shiftKey && e.key==='ArrowUp' && !editing) {
+        if (selectedBlockId != null) { e.preventDefault(); moveBlockToTop(selectedBlockId); }
+      }
       else if(e.key==='Escape') { if(autoScrollActive) toggleAutoScroll(); }
     });
 

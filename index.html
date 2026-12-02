@@ -221,8 +221,8 @@
 @media(max-width:700px){#blocksContainer.oa-block-grid.oa-columns-3 .script-card{padding:7px!important}#blocksContainer.oa-block-grid.oa-columns-3 .script-card button{padding:3px 4px;font-size:9px}}
 .oa-block-column-select,.oa-block-position-select{background:#09090b;color:#c7d2fe;border:1px solid #4f46e5;border-radius:6px;padding:4px 5px;font-size:10px;max-width:66px;cursor:pointer;}
 #blocksContainer.oa-block-grid.oa-columns-2,#blocksContainer.oa-block-grid.oa-columns-3{align-items:stretch!important;}
-#blocksContainer.oa-block-grid>.oa-block-column{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:12px;min-width:0;align-self:stretch;}
-#blocksContainer.oa-block-grid>.oa-block-column>.script-card{width:100%;margin:0;flex:0 0 auto;}
+#blocksContainer.oa-block-grid>.oa-block-column{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px!important;row-gap:8px!important;min-width:0;align-self:stretch;margin:0!important;padding:0;}
+#blocksContainer.oa-block-grid>.oa-block-column>.script-card{width:100%;margin:0!important;margin-block:0!important;flex:0 0 auto;align-self:stretch;}
 .oa-block-column-drop-target{background:#312e8133;outline:2px dashed #818cf8;outline-offset:-4px;border-radius:12px;}
 /* Individual multi-column resize handles */
 #blocksContainer.oa-block-grid.oa-resizable-columns{position:relative;}
@@ -1805,7 +1805,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       const blockColumns = Math.max(1, Math.min(3, Number(appState.blockColumns || 1)));
       const workspace = document.getElementById("mainWorkspace");
       if (workspace) workspace.classList.toggle("oa-wide-block-layout", blockColumns > 1);
-      container.className = (layoutMode === "compact" ? "space-y-2" : "space-y-4") + " oa-block-grid oa-columns-" + blockColumns;
+      container.className = (blockColumns === 1 ? (layoutMode === "compact" ? "space-y-2" : "space-y-4") : "") + " oa-block-grid oa-columns-" + blockColumns;
       container.style.setProperty("--oa-block-columns", blockColumns);
       container.style.gridTemplateColumns = "repeat(" + blockColumns + ", minmax(0, 1fr))";
       let layoutControls = document.getElementById("oaBlockLayoutControls");

@@ -1896,7 +1896,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         widths = widths.map(v => v / totalWidth);
         appState.blockColumnWidths = widths.slice();
         const applyWidths = () => {
-          container.style.gridTemplateColumns = widths.map(v => v.toFixed(4) + "fr").join(" ");
+          container.style.setProperty("grid-template-columns", widths.map(v => v.toFixed(4) + "fr").join(" "), "important");
           const gap = parseFloat(getComputedStyle(container).columnGap) || 0;
           const usable = Math.max(0, container.clientWidth - gap * (blockColumns - 1));
           let cumulative = 0;
@@ -1954,7 +1954,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         }
         applyWidths();
       } else {
-        container.style.gridTemplateColumns = "1fr";
+        container.style.setProperty("grid-template-columns", "1fr");
       }
 
       document.getElementById("timeTotal").textContent = formatTime(totalSecsAllHours);

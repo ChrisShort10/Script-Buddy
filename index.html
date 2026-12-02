@@ -2369,17 +2369,17 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         if (node.nodeType !== Node.ELEMENT_NODE) return '';
         const tag = node.tagName.toLowerCase();
         if (tag === 'table') {
-          const rows = [...node.querySelectorAll('tr')].map(row => [...row.children].map(cell => cell.textContent.trim().replace(/\\s+/g, ' ')).join(' | '));
-          return '\\n' + rows.join('\\n') + '\\n';
+          const rows = [...node.querySelectorAll('tr')].map(row => [...row.children].map(cell => cell.textContent.trim().replace(/\s+/g, ' ')).join(' | '));
+          return '\n' + rows.join('\n') + '\n';
         }
-        if (tag === 'br') return '\\n';
+        if (tag === 'br') return '\n';
         const content = [...node.childNodes].map(walk).join('');
-        if (/^h[1-6]$/.test(tag)) return '\\n' + content.trim() + '\\n' + '='.repeat(Math.min(30, Math.max(3, content.trim().length))) + '\\n';
-        if (tag === 'p' || tag === 'div') return content.trim() ? content.trim() + '\\n' : '';
-        if (tag === 'li') return '• ' + content.trim() + '\\n';
+        if (/^h[1-6]$/.test(tag)) return '\n' + content.trim() + '\n' + '='.repeat(Math.min(30, Math.max(3, content.trim().length))) + '\n';
+        if (tag === 'p' || tag === 'div') return content.trim() ? content.trim() + '\n' : '';
+        if (tag === 'li') return '• ' + content.trim() + '\n';
         return content;
       };
-      return [...doc.body.childNodes].map(walk).join('').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
+      return [...doc.body.childNodes].map(walk).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     }
     async function oaExtractPdf(file) {
       const pdfjs = await oaLoadDocumentLibrary('pdf');
@@ -2399,11 +2399,11 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           if (!line) { line = { y, items: [] }; lines.push(line); }
           line.items.push({ x: item.transform?.[4] || 0, text: item.str });
         }
-        const text = lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').trim()).filter(Boolean).join('\\n');
-        pages.push('--- Page ' + pageNo + ' ---\\n' + text);
+        const text = lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').trim()).filter(Boolean).join('\n');
+        pages.push('--- Page ' + pageNo + ' ---\n' + text);
       }
-      const result = pages.join('\\n\\n');
-      if (!result.replace(/--- Page \\d+ ---/g, '').trim()) throw new Error('No selectable text was found. This may be a scanned PDF; OCR support is not included yet.');
+      const result = pages.join('\n\n');
+      if (!result.replace(/--- Page \d+ ---/g, '').trim()) throw new Error('No selectable text was found. This may be a scanned PDF; OCR support is not included yet.');
       return result;
     }
     async function oaExtractDocx(file) {
@@ -2440,7 +2440,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       if (!text) return;
       const hour = getActiveHour();
       if (!hour) { oaSetDocumentImportStatus('Select an active hour before importing.', true); return; }
-      hour.blocks.push({ id: Date.now(), rawText: '# ' + oaImportedDocumentName + '\\n\\n' + text, blackout: false, manualSecs: null, blockType: 'other' });
+      hour.blocks.push({ id: Date.now(), rawText: '# ' + oaImportedDocumentName + '\n\n' + text, blackout: false, manualSecs: null, blockType: 'other' });
       saveAndSync(); render();
       oaSetDocumentImportStatus('Added ' + oaImportedDocumentName + ' as a new block.');
       oaImportedDocumentText = '';

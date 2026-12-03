@@ -3704,5 +3704,51 @@ Are you absolutely sure?`);
     // ===== ONAIR PRODUCTION SUITE MODULE: END =====
 
   </script>
+
+  <!-- ===== ONAIR STUDIO CLOCK: START ===== -->
+  <style>
+    #oaStudioClock{position:fixed;left:16px;top:16px;z-index:114;min-width:210px;padding:12px 16px;border:1px solid #52525b;border-radius:14px;background:rgba(9,9,11,.94);color:#fafafa;box-shadow:0 8px 28px #0008;backdrop-filter:blur(10px);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+    #oaStudioClock .oa-clock-label{font:700 10px/1.2 system-ui,sans-serif;letter-spacing:.14em;color:#a1a1aa;text-transform:uppercase}
+    #oaStudioClock .oa-clock-local{font-size:clamp(30px,4vw,42px);font-weight:800;line-height:1.15;letter-spacing:-.06em;font-variant-numeric:tabular-nums}
+    #oaStudioClock .oa-clock-gmt{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-top:6px;padding-top:6px;border-top:1px solid #3f3f46}
+    #oaStudioClock .oa-clock-gmt strong{font-size:19px;font-variant-numeric:tabular-nums;color:#bae6fd}
+    #oaStudioClock .oa-clock-date{margin-top:5px;font:11px system-ui,sans-serif;color:#a1a1aa}
+    #oaStudioClock.oa-clock-small{min-width:0;padding:8px 11px}
+    #oaStudioClock.oa-clock-small .oa-clock-local{font-size:23px}
+    #oaStudioClock.oa-clock-small .oa-clock-gmt,#oaStudioClock.oa-clock-small .oa-clock-date{display:none}
+    #oaStudioClock .oa-clock-toggle{float:right;border:0;background:transparent;color:#a1a1aa;font:700 15px system-ui;cursor:pointer;padding:0 0 0 8px}
+    @media(max-width:600px){#oaStudioClock{left:8px;top:8px;min-width:174px;padding:9px 11px}#oaStudioClock .oa-clock-local{font-size:30px}#oaStudioClock .oa-clock-gmt strong{font-size:16px}}
+  </style>
+  <aside id="oaStudioClock" aria-label="Studio clock showing local time and GMT">
+    <button type="button" class="oa-clock-toggle" id="oaStudioClockToggle" aria-label="Minimise clock" title="Minimise / expand">−</button>
+    <div class="oa-clock-label" id="oaClockLocalLabel">LOCAL TIME</div>
+    <div class="oa-clock-local" id="oaClockLocal">--:--:--</div>
+    <div class="oa-clock-gmt"><span class="oa-clock-label">GMT / UTC</span><strong id="oaClockGmt">--:--:--</strong></div>
+    <div class="oa-clock-date" id="oaClockDate">Loading date…</div>
+  </aside>
+  <script>
+    (() => {
+      const root=document.getElementById('oaStudioClock');
+      if(!root)return;
+      const localEl=document.getElementById('oaClockLocal');
+      const gmtEl=document.getElementById('oaClockGmt');
+      const labelEl=document.getElementById('oaClockLocalLabel');
+      const dateEl=document.getElementById('oaClockDate');
+      const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'Local';
+      labelEl.textContent='LOCAL · '+localZone.replace(/_/g,' ');
+      const localFmt=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+      const gmtFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+      const dateFmt=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'});
+      function tick(){const now=new Date();localEl.textContent=localFmt.format(now);gmtEl.textContent=gmtFmt.format(now);dateEl.textContent=dateFmt.format(now)+' · '+localZone;}
+      tick();setInterval(tick,1000);
+      document.getElementById('oaStudioClockToggle').addEventListener('click',()=>{
+        const small=root.classList.toggle('oa-clock-small');
+        document.getElementById('oaStudioClockToggle').textContent=small?'+':'−';
+        document.getElementById('oaStudioClockToggle').setAttribute('aria-label',small?'Expand clock':'Minimise clock');
+      });
+    })();
+  </script>
+  <!-- ===== ONAIR STUDIO CLOCK: END ===== -->
+
 </body>
 </html>

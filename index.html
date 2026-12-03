@@ -701,7 +701,8 @@
         <summary class="cursor-pointer select-none text-xs font-semibold text-violet-200">＋ Import a document (PDF / DOCX)<span class="block mt-1 text-[11px] font-normal text-zinc-400">Weather reports, flight lists and Word documents</span></summary>
         <div class="pt-3 space-y-2">
         <input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" />
-        <p id="oaDocumentImportStatus" class="text-[11px] text-zinc-400" aria-live="polite">PDF and DOCX supported. Scanned PDFs may require OCR.</p>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300"><input id="oaDocumentUseOcr" type="checkbox" checked class="rounded"/> Automatically OCR scanned or image-only PDF pages (English)</label>
+        <p id="oaDocumentImportStatus" class="text-[11px] text-zinc-400" aria-live="polite">PDF, DOCX and scanned PDF pages supported. OCR requires an internet connection on first use.</p>
         <textarea id="oaDocumentImportPreview" rows="7" placeholder="Extracted document text will appear here…" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200 font-mono"></textarea>
         <div class="flex flex-wrap justify-end gap-2"><button id="oaDocumentImportClear" type="button" class="hidden px-3 py-2 rounded bg-zinc-800 text-xs text-zinc-200">Clear</button><button id="oaDocumentImportInsert" type="button" disabled class="px-3 py-2 rounded bg-violet-700 disabled:opacity-40 text-xs font-semibold text-white">Add as new block</button></div>
         </div>
@@ -2357,10 +2358,11 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     let oaImportedDocumentName = '';
     const oaDocumentLibraries = {
       pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-      docx: 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js'
+      docx: 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js',
+      ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
     };
     function oaLoadDocumentLibrary(kind) {
-      const globalName = kind === 'pdf' ? 'pdfjsLib' : 'mammoth';
+      const globalName = kind === 'pdf' ? 'pdfjsLib' : kind === 'docx' ? 'mammoth' : 'Tesseract';
       if (window[globalName]) return Promise.resolve(window[globalName]);
       if (window['oaLoading_' + kind]) return window['oaLoading_' + kind];
       window['oaLoading_' + kind] = new Promise((resolve, reject) => {
@@ -2396,29 +2398,67 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       };
       return [...doc.body.childNodes].map(walk).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     }
+    async function oaRecognisePdfPage(page, pageNo, totalPages, worker) {
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvasContext: context, viewport }).promise;
+      oaSetDocumentImportStatus('OCR reading scanned page ' + pageNo + ' of ' + totalPages + '…');
+      try {
+        const result = await worker.recognize(canvas);
+        return String(result?.data?.text || '').trim();
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
     async function oaExtractPdf(file) {
       const pdfjs = await oaLoadDocumentLibrary('pdf');
       pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
       const data = new Uint8Array(await file.arrayBuffer());
       const pdf = await pdfjs.getDocument({ data }).promise;
       const pages = [];
-      for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
-        oaSetDocumentImportStatus('Reading PDF page ' + pageNo + ' of ' + pdf.numPages + '…');
-        const page = await pdf.getPage(pageNo);
-        const content = await page.getTextContent();
-        const lines = [];
-        for (const item of content.items) {
-          if (!item.str) continue;
-          const y = Math.round(item.transform?.[5] || 0);
-          let line = lines.find(entry => Math.abs(entry.y - y) <= 3);
-          if (!line) { line = { y, items: [] }; lines.push(line); }
-          line.items.push({ x: item.transform?.[4] || 0, text: item.str });
+      let ocrWorker = null;
+      const useOcr = document.getElementById('oaDocumentUseOcr')?.checked !== false;
+      try {
+        for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+          oaSetDocumentImportStatus('Reading PDF page ' + pageNo + ' of ' + pdf.numPages + '…');
+          const page = await pdf.getPage(pageNo);
+          const content = await page.getTextContent();
+          const lines = [];
+          for (const item of content.items) {
+            if (!item.str) continue;
+            const y = Math.round(item.transform?.[5] || 0);
+            let line = lines.find(entry => Math.abs(entry.y - y) <= 3);
+            if (!line) { line = { y, items: [] }; lines.push(line); }
+            line.items.push({ x: item.transform?.[4] || 0, text: item.str });
+          }
+          let text = lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').trim()).filter(Boolean).join('\\n');
+          if (useOcr && text.replace(/\\s/g, '').length < 40) {
+            if (!ocrWorker) {
+              oaSetDocumentImportStatus('Loading OCR engine and English language data…');
+              const Tesseract = await oaLoadDocumentLibrary('ocr');
+              ocrWorker = await Tesseract.createWorker('eng', 1, {
+                logger: message => {
+                  if (message.status === 'recognizing text') {
+                    const pct = Math.round((message.progress || 0) * 100);
+                    oaSetDocumentImportStatus('OCR page ' + pageNo + ' of ' + pdf.numPages + '… ' + pct + '%');
+                  }
+                }
+              });
+            }
+            const recognised = await oaRecognisePdfPage(page, pageNo, pdf.numPages, ocrWorker);
+            if (recognised) text = recognised;
+          }
+          pages.push('--- Page ' + pageNo + ' ---\\n' + text);
         }
-        const text = lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').trim()).filter(Boolean).join('\n');
-        pages.push('--- Page ' + pageNo + ' ---\n' + text);
+      } finally {
+        if (ocrWorker) await ocrWorker.terminate();
       }
-      const result = pages.join('\n\n');
-      if (!result.replace(/--- Page \d+ ---/g, '').trim()) throw new Error('No selectable text was found. This may be a scanned PDF; OCR support is not included yet.');
+      const result = pages.join('\\n\\n');
+      if (!result.replace(/--- Page \\d+ ---/g, '').trim()) throw new Error('No readable text was found. The PDF may be blank, damaged, or too unclear for OCR.');
       return result;
     }
     async function oaExtractDocx(file) {
@@ -2471,7 +2511,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         const p = document.getElementById('oaDocumentImportPreview'); if (p) { p.value = ''; p.classList.add('hidden'); }
         const i = document.getElementById('oaDocumentImportInput'); if (i) i.value = '';
         const b = document.getElementById('oaDocumentImportInsert'); if (b) b.disabled = true;
-        oaSetDocumentImportStatus('PDF and DOCX supported. Scanned PDFs may require OCR.');
+        oaSetDocumentImportStatus('PDF, DOCX and scanned PDF pages supported. OCR is optional.');
       }
     });
     // ===== ONAIR DOCUMENT IMPORT MODULE: END =====

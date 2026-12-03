@@ -713,7 +713,12 @@
         <p id="oaFilesStatus" class="text-[11px] text-zinc-500" aria-live="polite">Loading your image library…</p>
       </div>
       <div id="oaFilesGrid" class="p-3 sm:p-4 max-h-[38vh] overflow-y-auto overscroll-contain grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 content-start"><div class="col-span-full text-center text-xs text-zinc-500 py-8">Loading images…</div></div>
-      <details class="mx-3 sm:mx-4 mb-3 rounded-lg border border-violet-800/70 bg-violet-950/20 p-3">
+<section class="mx-3 sm:mx-4 mb-3 rounded-lg border border-sky-800/70 bg-sky-950/20 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2"><div><h3 class="text-xs font-semibold text-sky-200">📄 Document library</h3><p class="text-[10px] text-zinc-400">Temporary files stay in this browser. Make selected files permanent to store them in GitHub.</p></div><button type="button" onclick="oaRefreshDocumentLibrary()" class="px-2 py-1 rounded bg-zinc-800 text-[10px] text-white">↻ Refresh</button></div>
+        <div class="flex flex-wrap items-end gap-2"><label class="min-w-0 flex-1 text-[10px] text-zinc-400">Add PDF or DOCX<input id="oaDocumentLibraryInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="mt-1 block w-full text-xs text-zinc-300"/></label><button type="button" onclick="oaAddDocumentToLibrary()" class="px-3 py-2 rounded bg-sky-700 text-xs text-white">Add temporary</button></div>
+        <p id="oaDocumentLibraryStatus" class="text-[10px] text-zinc-400">Local and permanent document library.</p><div id="oaDocumentLibraryList" class="space-y-2 max-h-64 overflow-y-auto"></div>
+      </section>
+            <details class="mx-3 sm:mx-4 mb-3 rounded-lg border border-violet-800/70 bg-violet-950/20 p-3">
         <summary class="cursor-pointer select-none text-xs font-semibold text-violet-200">＋ Import a document (PDF / DOCX)<span class="block mt-1 text-[11px] font-normal text-zinc-400">Weather reports, flight lists and Word documents</span></summary>
         <div class="pt-3 space-y-2">
         <div class="flex flex-wrap items-center gap-2"><input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="min-w-0 flex-1 block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" /></div>
@@ -2593,6 +2598,86 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     });
     // ===== ONAIR DOCUMENT IMPORT MODULE: END =====
 
+    // ===== ONAIR DOCUMENT LIBRARY MODULE: START =====
+    const OA_DOC_DB='onair-document-library-v1';
+    let oaDocDbPromise=null, oaDocumentCache=[];
+    const ONAIR_DOCUMENT_API=ONAIR_IMAGE_UPLOAD_ENDPOINT.replace(/\\/$/,'')+'/documents';
+    function oaOpenDocDb(){
+      if(oaDocDbPromise)return oaDocDbPromise;
+      oaDocDbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open(OA_DOC_DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('docs'))req.result.createObjectStore('docs',{keyPath:'id'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+      return oaDocDbPromise;
+    }
+    async function oaDocStore(mode,value){
+      const db=await oaOpenDocDb();return new Promise((resolve,reject)=>{const tx=db.transaction('docs',mode==='getAll'||mode==='get'?'readonly':'readwrite');const st=tx.objectStore('docs');const req=mode==='getAll'?st.getAll():mode==='get'?st.get(value):mode==='put'?st.put(value):st.delete(value);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    }
+    async function oaDocToken(){if(!auth.currentUser)throw new Error('Please sign in first.');return auth.currentUser.getIdToken();}
+    async function oaDocApi(path,opts={}){
+      const token=await oaDocToken();const response=await fetch(ONAIR_DOCUMENT_API+path,{...opts,headers:{...(opts.headers||{}),Authorization:'Bearer '+token}});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Document service error '+response.status);return data;
+    }
+    function oaDocStatus(msg,error=false){const el=document.getElementById('oaDocumentLibraryStatus');if(el){el.textContent=msg;el.className='text-[10px] '+(error?'text-rose-300':'text-zinc-400');}}
+    function oaPopulateDocumentBlockSelect(selected=''){
+      const el=document.getElementById('oaDocumentBlockSelect');if(!el)return;el.innerHTML='<option value="">Choose a document…</option>';
+      oaDocumentCache.forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.name+(d.storage==='permanent'?' · permanent':' · temporary');el.append(o);});
+      if(selected)el.value=selected;
+    }
+    function oaDocUsage(id){
+      return (appState.shows||[]).flatMap(sh=>(sh.hours||[]).flatMap(hr=>(hr.blocks||[]).filter(b=>b.blockType==='document'&&b.documentId===id).map(()=>sh.title+' / '+hr.title)));
+    }
+    async function oaRefreshDocumentLibrary(){
+      try{
+        const local=await oaDocStore('getAll');let remote=[];
+        try{const r=await oaDocApi('');remote=Array.isArray(r.documents)?r.documents.map(x=>({...x,storage:'permanent'})):[];}catch(e){console.warn('Permanent documents unavailable until the Worker is updated:',e.message);}
+        oaDocumentCache=[...local.map(x=>({...x,storage:'temporary'})),...remote];
+        const host=document.getElementById('oaDocumentLibraryList');
+        if(host){host.replaceChildren();if(!oaDocumentCache.length){host.textContent='No documents saved yet.';}
+          oaDocumentCache.forEach(d=>{
+            const row=document.createElement('div');row.className='rounded border border-zinc-800 bg-zinc-950 p-2 flex flex-wrap items-center gap-2';
+            const info=document.createElement('div');info.className='min-w-0 flex-1';const name=document.createElement('div');name.className='text-xs text-zinc-200 break-all';name.textContent=d.name;
+            const meta=document.createElement('div');meta.className='text-[10px] text-zinc-500';meta.textContent=(d.storage==='temporary'?'Temporary · this browser':'Permanent · GitHub')+' · '+new Date(d.addedAt||Date.now()).toLocaleDateString();
+            const uses=oaDocUsage(d.id);const usage=document.createElement('div');usage.className='text-[10px] text-zinc-400';usage.textContent=uses.length?'Used in '+uses.join(', '):'Not used in a rundown';info.append(name,meta,usage);row.append(info);
+            const open=document.createElement('button');open.className='px-2 py-1 rounded bg-sky-900 text-[10px] text-white';open.textContent='Open';open.onclick=()=>oaOpenLibraryDocument(d.id);row.append(open);
+            if(d.storage==='temporary'){const keep=document.createElement('button');keep.className='px-2 py-1 rounded bg-indigo-900 text-[10px] text-white';keep.textContent='Make permanent';keep.onclick=()=>oaMakeDocumentPermanent(d.id);row.append(keep);}
+            const del=document.createElement('button');del.className='px-2 py-1 rounded bg-rose-950 text-[10px] text-rose-200';del.textContent='Delete';del.onclick=()=>oaDeleteLibraryDocument(d.id,d.storage,uses.length);row.append(del);host.append(row);
+          });
+        }
+        oaPopulateDocumentBlockSelect(document.getElementById('oaDocumentBlockSelect')?.value||'');
+        oaDocStatus(oaDocumentCache.length+' document(s) · '+local.length+' temporary in this browser · '+remote.length+' permanent');
+      }catch(e){oaDocStatus(e.message||'Could not load documents.',true);}
+    }
+    async function oaAddDocumentToLibrary(){
+      const input=document.getElementById('oaDocumentLibraryInput'),file=input?.files?.[0];if(!file)return oaDocStatus('Choose a PDF or DOCX first.',true);
+      const ext=file.name.split('.').pop().toLowerCase();if(!['pdf','docx'].includes(ext))return oaDocStatus('Only PDF and DOCX are supported.',true);
+      if(file.size>25*1024*1024)return oaDocStatus('Maximum document size is 25 MB.',true);
+      try{await oaDocStore('put',{id:'doc-'+crypto.randomUUID(),name:file.name,type:file.type,size:file.size,addedAt:Date.now(),blob:file});input.value='';await oaRefreshDocumentLibrary();oaDocStatus('Saved '+file.name+' temporarily in this browser.');}
+      catch(e){oaDocStatus(e.message||'Could not save document.',true);}
+    }
+    async function oaOpenLibraryDocument(id){
+      try{
+        let item=oaDocumentCache.find(x=>x.id===id);if(!item)item=await oaDocStore('get',id);if(!item)throw new Error('Document not found.');
+        let blob=item.blob;if(!blob&&item.url){const r=await fetch(item.url);if(!r.ok)throw new Error('Could not download document.');blob=await r.blob();}
+        if(!blob)throw new Error('This temporary document is stored on another device or is no longer available.');
+        oaSelectedDocumentFile=new File([blob],item.name,{type:item.type||blob.type});await oaOpenDocumentReader();
+      }catch(e){alert(e.message||'Could not open document.');}
+    }
+    async function oaMakeDocumentPermanent(id){
+      const item=await oaDocStore('get',id);if(!item?.blob)return oaDocStatus('Temporary file not found.',true);
+      try{oaDocStatus('Uploading to GitHub…');const token=await oaDocToken();const form=new FormData();form.append('file',item.blob,item.name);
+        const response=await fetch(ONAIR_DOCUMENT_API,{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
+        const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Upload failed.');await oaDocStore('delete',id);await oaRefreshDocumentLibrary();oaDocStatus(item.name+' is now permanent.');
+      }catch(e){oaDocStatus(e.message||'Could not upload document.',true);}
+    }
+    async function oaDeleteLibraryDocument(id,storage,uses){
+      if(uses){alert('This document is still referenced by '+uses+' rundown block(s). Remove or relink those blocks first.');return;}
+      const item=oaDocumentCache.find(x=>x.id===id);if(!item)return;if(!confirm('Permanently delete '+item.name+'?'))return;
+      try{if(storage==='temporary')await oaDocStore('delete',id);else await oaDocApi('?path='+encodeURIComponent(item.path),{method:'DELETE'});await oaRefreshDocumentLibrary();}
+      catch(e){oaDocStatus(e.message||'Delete failed.',true);}
+    }
+    document.addEventListener('change',e=>{if(e.target?.id==='blockTypeInput'){const el=document.getElementById('oaDocumentBlockControls');if(el)el.classList.toggle('hidden',e.target.value!=='document');if(e.target.value==='document')oaRefreshDocumentLibrary();}});
+    document.addEventListener('DOMContentLoaded',oaRefreshDocumentLibrary);
+    // ===== ONAIR DOCUMENT LIBRARY MODULE: END =====
+
+
     // ===== ONAIR MYRIAD LOG IMPORTER: START =====
     let oaMyriadParsed = [];
     let oaMyriadHourLabels = [];
@@ -2883,6 +2968,8 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       document.getElementById("modalHeaderTitle").textContent = mode === 'edit' ? "Edit Rundown Item" : "Add Rundown Item";
       document.getElementById("blockTextInput").value = block ? (block.rawText || '') : "";
       document.getElementById('blockTypeInput').value = block?.blockType || 'link';
+      const dc=document.getElementById('oaDocumentBlockControls'); if(dc)dc.classList.toggle('hidden',(block?.blockType||'link')!=='document');
+      oaPopulateDocumentBlockSelect(block?.documentId||'');
       const hasManual=!!(block && block.manualSecs!=null);
       document.getElementById('enableManualDuration').checked=hasManual;
       toggleManualDurationInput(hasManual);
@@ -2943,7 +3030,9 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       const rawText = document.getElementById("blockTextInput").value;
       const blockType=document.getElementById('blockTypeInput').value;
       const manualEnabled=document.getElementById('enableManualDuration').checked;
-      if (!rawText.trim() && !manualEnabled) return;
+      const documentId=blockType==='document'?(document.getElementById('oaDocumentBlockSelect')?.value||''):'';
+      if (!rawText.trim() && !manualEnabled && !(blockType==='document'&&documentId)) return;
+      if(blockType==='document'&&!documentId){alert('Choose a document from the library first.');return;}
       const hour=getActiveHour(); if(!hour) return;
       let manualSecs=null;
       if(manualEnabled) {
@@ -2954,9 +3043,9 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       }
       if (editingBlockId !== null) {
         const b = hour.blocks.find(x => x.id === editingBlockId);
-        if (b) { b.rawText=rawText; delete b.rawHtml; b.blockType=blockType; b.manualSecs=manualSecs; }
+        if (b) { b.rawText=rawText; delete b.rawHtml; b.blockType=blockType; b.manualSecs=manualSecs; if(blockType==='document')b.documentId=documentId;else delete b.documentId; }
       } else {
-        hour.blocks.push({ id: Date.now(), rawText, blackout: false, manualSecs, blockType });
+        hour.blocks.push({ id: Date.now(), rawText, blackout: false, manualSecs, blockType, ...(blockType==='document'?{documentId}:{}) });
       }
       closeBlockModal(); saveAndSync(); render();
     }

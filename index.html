@@ -580,11 +580,12 @@
         <div>
           <label class="block text-[11px] text-zinc-400 mb-1">Rundown item type</label>
           <select id="blockTypeInput" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100">
-            <option value="link">🎙 Presenter link</option><option value="music">🎵 Music / track</option><option value="news">📰 News / bulletin</option><option value="ad">📢 Advert / promo</option><option value="bed">🎚 Bed / sting</option><option value="interview">🎧 Interview / guest</option><option value="production">🛠 Production cue</option><option value="other">📌 Other</option>
+            <option value="link">🎙 Presenter link</option><option value="music">🎵 Music / track</option><option value="news">📰 News / bulletin</option><option value="ad">📢 Advert / promo</option><option value="bed">🎚 Bed / sting</option><option value="interview">🎧 Interview / guest</option><option value="production">🛠 Production cue</option><option value="document">📄 Document</option><option value="other">📌 Other</option>
           </select>
         </div>
         <div class="text-[11px] text-zinc-500 flex items-end pb-2">Use a fixed duration for music, adverts and other timed assets; spoken links are estimated at ${WPM} words per minute.</div>
       </div>
+      <div id="oaDocumentBlockControls" class="hidden rounded-lg border border-sky-800/70 bg-sky-950/20 p-3 space-y-2"><label class="block text-[11px] text-sky-200">Linked document</label><select id="oaDocumentBlockSelect" class="w-full bg-zinc-950 border border-zinc-700 rounded px-3 py-2 text-sm text-white"><option value="">Choose a document…</option></select><p class="text-[10px] text-zinc-400">Opens the original PDF or Word document in the built-in reader without converting it.</p><button type="button" onclick="openFilesManager(false)" class="px-3 py-2 rounded bg-zinc-800 text-xs text-sky-200">Manage documents…</button></div>
       <!-- Manual Duration Override Controls -->
       <div class="bg-zinc-950 p-3 rounded-lg border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -715,7 +716,7 @@
       <details class="mx-3 sm:mx-4 mb-3 rounded-lg border border-violet-800/70 bg-violet-950/20 p-3">
         <summary class="cursor-pointer select-none text-xs font-semibold text-violet-200">＋ Import a document (PDF / DOCX)<span class="block mt-1 text-[11px] font-normal text-zinc-400">Weather reports, flight lists and Word documents</span></summary>
         <div class="pt-3 space-y-2">
-        <div class="flex flex-wrap items-center gap-2"><input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="min-w-0 flex-1 block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" /><button id="oaDocumentReaderOpen" type="button" disabled class="px-3 py-2 rounded bg-sky-700 disabled:opacity-40 text-xs font-semibold text-white">Open reader</button></div>
+        <div class="flex flex-wrap items-center gap-2"><input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="min-w-0 flex-1 block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" /></div>
         <label class="flex items-center gap-2 text-[11px] text-zinc-300"><input id="oaDocumentUseOcr" type="checkbox" checked class="rounded"/> Automatically OCR scanned or image-only PDF pages (English)</label>
         <p id="oaDocumentImportStatus" class="text-[11px] text-zinc-400" aria-live="polite">PDF, DOCX and scanned PDF pages supported. OCR requires an internet connection on first use.</p>
         <textarea id="oaDocumentImportPreview" rows="7" placeholder="Extracted document text will appear here…" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200 font-mono"></textarea>
@@ -2236,7 +2237,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     }
 
     function getBlockTypeMeta(type) {
-      return ({link:{icon:'🎙',label:'LINK',className:'bg-indigo-950 text-indigo-300'},music:{icon:'🎵',label:'MUSIC',className:'bg-emerald-950 text-emerald-300'},news:{icon:'📰',label:'NEWS',className:'bg-sky-950 text-sky-300'},ad:{icon:'📢',label:'AD / PROMO',className:'bg-amber-950 text-amber-300'},bed:{icon:'🎚',label:'BED / STING',className:'bg-fuchsia-950 text-fuchsia-300'},interview:{icon:'🎧',label:'INTERVIEW',className:'bg-cyan-950 text-cyan-300'},production:{icon:'🛠',label:'PRODUCTION',className:'bg-orange-950 text-orange-300'},other:{icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'}})[type] || {icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'};
+      return ({link:{icon:'🎙',label:'LINK',className:'bg-indigo-950 text-indigo-300'},music:{icon:'🎵',label:'MUSIC',className:'bg-emerald-950 text-emerald-300'},news:{icon:'📰',label:'NEWS',className:'bg-sky-950 text-sky-300'},ad:{icon:'📢',label:'AD / PROMO',className:'bg-amber-950 text-amber-300'},bed:{icon:'🎚',label:'BED / STING',className:'bg-fuchsia-950 text-fuchsia-300'},interview:{icon:'🎧',label:'INTERVIEW',className:'bg-cyan-950 text-cyan-300'},production:{icon:'🛠',label:'PRODUCTION',className:'bg-orange-950 text-orange-300'},document:{icon:'📄',label:'DOCUMENT',className:'bg-sky-950 text-sky-300'},other:{icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'}})[type] || {icon:'📌',label:'OTHER',className:'bg-zinc-800 text-zinc-300'};
     }
 
     function scrollToBlockAfterRender(id) {

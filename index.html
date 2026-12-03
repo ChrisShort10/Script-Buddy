@@ -703,6 +703,15 @@
         <textarea id="oaDocumentImportPreview" rows="7" placeholder="Extracted document text will appear here…" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200 font-mono"></textarea>
         <div class="flex flex-wrap justify-end gap-2"><button id="oaDocumentImportClear" type="button" class="hidden px-3 py-2 rounded bg-zinc-800 text-xs text-zinc-200">Clear</button><button id="oaDocumentImportInsert" type="button" disabled class="px-3 py-2 rounded bg-violet-700 disabled:opacity-40 text-xs font-semibold text-white">Add as new block</button></div>
       </section>
+
+      <section class="mx-3 sm:mx-4 mb-3 rounded-lg border border-emerald-800/70 bg-emerald-950/20 p-3 space-y-2">
+        <div><div class="text-xs font-semibold text-emerald-200">Import Myriad log PDF</div><p class="text-[11px] text-zinc-400">Recognises hourly sections and playout items. Imported audio uses fixed durations in OnAir's existing timing system; spoken scripts continue to use WPM.</p></div>
+        <input id="oaMyriadInput" type="file" accept=".pdf,application/pdf" class="block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" />
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300"><label class="flex items-center gap-2"><input id="oaMyriadKeepTimes" type="checkbox" class="rounded"/> Keep original Myriad start times as reference metadata</label><label class="flex items-center gap-2"><input id="oaMyriadAppend" type="checkbox" checked class="rounded"/> Append to existing hour contents</label></div>
+        <p id="oaMyriadStatus" class="text-[11px] text-zinc-400" aria-live="polite">Choose a Myriad log export PDF to inspect its entries.</p>
+        <div id="oaMyriadPreviewWrap" class="hidden max-h-64 overflow-auto rounded border border-zinc-800"><table class="w-full text-[10px] text-zinc-300"><thead class="sticky top-0 bg-zinc-900"><tr><th class="p-2 text-left">Hour</th><th class="p-2 text-left">Time / Cart</th><th class="p-2 text-left">Item</th><th class="p-2 text-right">Duration</th><th class="p-2 text-left">Type</th></tr></thead><tbody id="oaMyriadPreview"></tbody></table></div>
+        <div class="flex justify-end"><button id="oaMyriadImportButton" type="button" disabled class="px-3 py-2 rounded bg-emerald-700 disabled:opacity-40 text-xs font-semibold text-white">Import rundown into OnAir</button></div>
+      </section>
       <footer class="p-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2"><span id="oaFilesSelectionHint" class="text-[11px] text-zinc-500">Open from a block editor to insert an image directly.</span><button type="button" onclick="closeFilesManager()" class="px-4 py-2 rounded bg-zinc-800 text-sm text-zinc-200">Done</button></footer>
     </section>
   </div>
@@ -2460,6 +2469,156 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       }
     });
     // ===== ONAIR DOCUMENT IMPORT MODULE: END =====
+
+    // ===== ONAIR MYRIAD LOG IMPORTER: START =====
+    let oaMyriadParsed = [];
+    let oaMyriadHourLabels = [];
+    function oaMyriadDuration(value) {
+      const m = String(value || '').match(/^(\d+):(\d{2})$/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    }
+    function oaMyriadClassify(title, artist) {
+      const t = String(title || '').toLowerCase();
+      if (/sweeper|stab|\bbed\b|sting|fx|dry/.test(t)) return 'bed';
+      if (/show id|station id|programme id|program id/.test(t)) return 'production';
+      if (artist && artist.trim()) return 'music';
+      return 'production';
+    }
+    async function oaMyriadExtractRows(pdfPage, pageNo) {
+      const viewport = pdfPage.getViewport({ scale: 1 });
+      const content = await pdfPage.getTextContent();
+      const grouped = [];
+      for (const item of content.items) {
+        if (!item.str || !item.str.trim()) continue;
+        const x = Number(item.transform?.[4] || 0);
+        const y = Math.round(Number(item.transform?.[5] || 0));
+        let line = grouped.find(row => Math.abs(row.y - y) <= 2);
+        if (!line) { line = { y, items: [] }; grouped.push(line); }
+        line.items.push({ x, text: item.str.trim() });
+      }
+      return grouped.map(line => {
+        const items = line.items.sort((a,b)=>a.x-b.x);
+        const full = items.map(x=>x.text).join(' ').replace(/\s+/g,' ').trim();
+        const hourMatch = full.match(/(\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{1,2}:00)/);
+        if (hourMatch) return { kind:'hour', label:hourMatch[1], page:pageNo };
+        const timeMatch = full.match(/^(\d{2}:\d{2}:\d{2})\s+(\d{3,6})\b/);
+        if (!timeMatch) return null;
+        const durationMatch = full.match(/(\d{1,2}:\d{2})([A-Z]{0,2})\s*$/);
+        if (!durationMatch) return null;
+        const duration = oaMyriadDuration(durationMatch[1]);
+        if (duration == null) return null;
+        const cueMatch = full.match(/\((:\d{2})\)\s+\d{1,2}:\d{2}[A-Z]{0,2}\s*$/);
+        const cue = cueMatch ? cueMatch[1] : '';
+        const suffix = durationMatch[2] || '';
+        const ratio = x => x / Math.max(1, viewport.width);
+        const zone = { title:[], artist:[] };
+        for (const item of items) {
+          const p = ratio(item.x);
+          if (p >= 0.18 && p < 0.51) zone.title.push(item.text);
+          else if (p >= 0.51 && p < 0.81) zone.artist.push(item.text);
+        }
+        let title = zone.title.join(' ').trim();
+        let artist = zone.artist.join(' ').trim();
+        if (!title) {
+          title = full.replace(/^\d{2}:\d{2}:\d{2}\s+\d{3,6}\s+/, '').replace(/\s+\(?::\d{2}\)?\s+\d{1,2}:\d{2}[A-Z]{0,2}\s*$/, '');
+        }
+        title = title.replace(/\s+/g,' ').trim();
+        artist = artist.replace(/\s+/g,' ').trim();
+        return { kind:'item', page:pageNo, hourIndex:0, startTime:timeMatch[1], cartId:timeMatch[2], title, artist, cue, duration, suffix, blockType:oaMyriadClassify(title,artist) };
+      }).filter(Boolean);
+    }
+    async function oaParseMyriadPdf(file) {
+      const pdfjs = await oaLoadDocumentLibrary('pdf');
+      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf = await pdfjs.getDocument({ data:new Uint8Array(await file.arrayBuffer()) }).promise;
+      const all = [];
+      for (let p=1;p<=pdf.numPages;p++) {
+        oaSetMyriadStatus('Reading Myriad log page '+p+' of '+pdf.numPages+'…');
+        all.push(...await oaMyriadExtractRows(await pdf.getPage(p),p));
+      }
+      let hourIndex=-1;
+      const labels=[];
+      const entries=[];
+      for (const row of all) {
+        if (row.kind==='hour') { hourIndex++; labels[hourIndex]=row.label; }
+        else if (row.kind==='item') { if (hourIndex<0) hourIndex=0; row.hourIndex=hourIndex; entries.push(row); }
+      }
+      if (!entries.length) throw new Error('No Myriad log rows were recognised. Please check that this is a text-based Myriad export PDF.');
+      return {entries,labels};
+    }
+    function oaSetMyriadStatus(message,isError=false) {
+      const el=document.getElementById('oaMyriadStatus');
+      if(el){el.textContent=message;el.classList.toggle('text-rose-300',isError);}
+    }
+    function oaRenderMyriadPreview() {
+      const body=document.getElementById('oaMyriadPreview');
+      const wrap=document.getElementById('oaMyriadPreviewWrap');
+      const button=document.getElementById('oaMyriadImportButton');
+      if(!body||!wrap||!button)return;
+      body.innerHTML='';
+      oaMyriadParsed.forEach((item,index)=>{
+        const tr=document.createElement('tr'); tr.className='border-t border-zinc-800';
+        const hour=oaMyriadHourLabels[item.hourIndex]||('Hour '+(item.hourIndex+1));
+        const label=[item.title,item.artist].filter(Boolean).join(' — ');
+        tr.innerHTML='<td class="p-2 whitespace-nowrap"></td><td class="p-2 whitespace-nowrap font-mono"></td><td class="p-2 min-w-40"></td><td class="p-2 text-right font-mono whitespace-nowrap"></td><td class="p-2"></td>';
+        const cells=tr.children;
+        cells[0].textContent=hour; cells[1].textContent=item.startTime+' / '+item.cartId; cells[2].textContent=label;
+        cells[3].textContent=Math.floor(item.duration/60)+':'+String(item.duration%60).padStart(2,'0');
+        const select=document.createElement('select'); select.className='bg-zinc-950 border border-zinc-700 rounded p-1';
+        [['music','Music'],['bed','Bed / sting'],['production','Production'],['ad','Advert / promo'],['other','Other']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;select.appendChild(o);});
+        select.value=item.blockType; select.addEventListener('change',()=>{oaMyriadParsed[index].blockType=select.value;});
+        cells[4].appendChild(select); body.appendChild(tr);
+      });
+      wrap.classList.remove('hidden'); button.disabled=!oaMyriadParsed.length;
+    }
+    async function oaHandleMyriadFile(file) {
+      if(!file)return;
+      const button=document.getElementById('oaMyriadImportButton'); if(button)button.disabled=true;
+      oaMyriadParsed=[];oaMyriadHourLabels=[];
+      try {
+        const parsed=await oaParseMyriadPdf(file);
+        oaMyriadParsed=parsed.entries;oaMyriadHourLabels=parsed.labels;
+        oaRenderMyriadPreview();
+        oaSetMyriadStatus('Recognised '+oaMyriadParsed.length+' playout items across '+new Set(oaMyriadParsed.map(x=>x.hourIndex)).size+' hourly section(s). Review item types, then import.');
+      } catch(error) {
+        console.error('Myriad import parse error:',error);
+        oaSetMyriadStatus(error.message||'Could not parse this Myriad PDF.',true);
+      }
+    }
+    function oaImportMyriadRundown() {
+      if(!oaMyriadParsed.length)return;
+      const show=appState.shows.find(s=>s.id===appState.activeShowId); if(!show)return;
+      if(!Array.isArray(show.hours))show.hours=[];
+      const startIndex=Math.max(0,Number(appState.activeHourIndex)||0);
+      const append=document.getElementById('oaMyriadAppend')?.checked!==false;
+      const keepTimes=!!document.getElementById('oaMyriadKeepTimes')?.checked;
+      const hourCount=Math.max(...oaMyriadParsed.map(x=>x.hourIndex))+1;
+      for(let i=0;i<hourCount;i++){
+        const targetIndex=startIndex+i;
+        while(show.hours.length<=targetIndex)show.hours.push({title:'Hour '+(show.hours.length+1),blocks:[]});
+        const hour=show.hours[targetIndex]; if(!Array.isArray(hour.blocks))hour.blocks=[];
+        if(!append)hour.blocks=[];
+        for(const item of oaMyriadParsed.filter(x=>x.hourIndex===i)){
+          const title=item.title||'Untitled Myriad item';
+          const body=item.artist?title+'\n'+item.artist:title;
+          const block={id:Date.now()+Math.random(),rawText:'## '+body+'\n\nCart ID: '+item.cartId,blackout:false,manualSecs:item.duration,blockType:item.blockType,myriadCartId:item.cartId,myriadCue:item.cue,myriadSuffix:item.suffix};
+          if(keepTimes)block.myriadStartTime=item.startTime;
+          hour.blocks.push(block);
+        }
+        if(oaMyriadHourLabels[i])hour.myriadSourceHour=oaMyriadHourLabels[i];
+      }
+      saveAndSync();render();
+      const total=oaMyriadParsed.length; oaMyriadParsed=[];
+      const body=document.getElementById('oaMyriadPreview');if(body)body.innerHTML='';
+      document.getElementById('oaMyriadPreviewWrap')?.classList.add('hidden');
+      document.getElementById('oaMyriadImportButton').disabled=true;
+      const input=document.getElementById('oaMyriadInput');if(input)input.value='';
+      oaSetMyriadStatus('Imported '+total+' Myriad items. Their fixed durations now feed OnAir’s existing timing calculations.');
+    }
+    document.addEventListener('change',event=>{if(event.target?.id==='oaMyriadInput')oaHandleMyriadFile(event.target.files?.[0]);});
+    document.addEventListener('click',event=>{if(event.target?.id==='oaMyriadImportButton')oaImportMyriadRundown();});
+    // ===== ONAIR MYRIAD LOG IMPORTER: END =====
+
 
     async function refreshFilesManager() {
       const grid = document.getElementById('oaFilesGrid');

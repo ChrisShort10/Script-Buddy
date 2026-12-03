@@ -2480,7 +2480,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     function oaMyriadClassify(title, artist) {
       const t = String(title || '').toLowerCase();
       if (/sweeper|stab|\bbed\b|sting|fx|dry/.test(t)) return 'bed';
-      if (/show id|station id|programme id|program id/.test(t)) return 'production';
+      if (/show id|station id|programme id|program id/.test(t) || /show ids|station identification/i.test(String(artist||''))) return 'production';
       if (artist && artist.trim()) return 'music';
       return 'production';
     }

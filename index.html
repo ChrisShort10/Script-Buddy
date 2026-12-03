@@ -2681,7 +2681,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       const item=await oaDocStore('get',id);if(!item?.blob)return oaDocStatus('Temporary file not found.',true);
       try{oaDocStatus('Uploading to GitHub…');const token=await oaDocToken();const form=new FormData();form.append('file',item.blob,item.name);
         const response=await fetch(ONAIR_DOCUMENT_API,{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
-        const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Upload failed.');await oaDocStore('delete',id);await oaRefreshDocumentLibrary();oaDocStatus(item.name+' is now permanent.');
+        const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Upload failed.');const permanentId=data.id||data.path;if(permanentId){(appState.shows||[]).forEach(sh=>(sh.hours||[]).forEach(hr=>(hr.blocks||[]).forEach(block=>{if(block.documentId===id)block.documentId=permanentId;})));saveAndSync();}await oaDocStore('delete',id);await oaRefreshDocumentLibrary();oaDocStatus(item.name+' is now permanent.');
       }catch(e){oaDocStatus(e.message||'Could not upload document.',true);}
     }
     async function oaDeleteLibraryDocument(id,storage,uses){

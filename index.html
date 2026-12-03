@@ -1949,6 +1949,23 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             </div>
             <div class="mt-2.5 pt-2 border-t border-zinc-800/60 flex items-center justify-between text-[11px] mono text-zinc-500"><span><span class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${typeMeta.className} not-italic">${typeMeta.icon} ${typeMeta.label}</span> &nbsp;#${idx + 1} &bull; ${block.manualSecs != null ? 'FIXED' : 'EST.'} <strong class="text-zinc-300">${formatTime(blockSecs)}</strong></span><span class="text-zinc-600">⠿ HANDLE TO MOVE</span></div>
           `;
+          if (block.blockType === 'document') {
+            const area = card.querySelector('.script-text-area');
+            if (area) {
+              area.replaceChildren();
+              const heading = document.createElement('div');
+              heading.className = 'font-semibold text-sky-200';
+              heading.textContent = '📄 ' + (oaDocumentCache.find(d => d.id === block.documentId)?.name || raw || 'Document');
+              const note = document.createElement('div');
+              note.className = 'mt-1 text-xs text-zinc-400';
+              note.textContent = 'Original PDF / DOCX · opens in reader';
+              const open = document.createElement('button');
+              open.type = 'button'; open.className = 'mt-3 px-3 py-2 rounded bg-sky-700 text-xs font-semibold text-white';
+              open.textContent = 'Open document ↗';
+              open.addEventListener('click', () => oaOpenLibraryDocument(block.documentId));
+              area.append(heading, note, open);
+            }
+          }
           if (blockColumns > 1) {
             const toolbar = card.querySelector('.drag-handle')?.parentElement;
             const columnSelect = document.createElement('select');

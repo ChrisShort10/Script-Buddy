@@ -672,6 +672,21 @@
 
 
 
+  <!-- ===== ONAIR DOCUMENT READER: HTML START ===== -->
+  <div id="oaDocumentReaderModal" class="hidden fixed inset-0 z-[110] bg-black/90 backdrop-blur-sm p-2 sm:p-5">
+    <section class="w-full h-full max-w-6xl mx-auto bg-zinc-900 border border-zinc-700 rounded-xl overflow-hidden flex flex-col">
+      <header class="shrink-0 flex items-center justify-between gap-3 p-3 border-b border-zinc-800">
+        <div class="min-w-0"><h2 class="text-sm font-bold text-white">Document reader</h2><p id="oaDocumentReaderTitle" class="text-[11px] text-zinc-400 truncate"></p></div>
+        <button id="oaDocumentReaderClose" type="button" class="shrink-0 px-3 py-2 rounded bg-zinc-800 text-xs text-white">Close ✕</button>
+      </header>
+      <div class="flex-1 min-h-0 overflow-auto bg-zinc-800">
+        <iframe id="oaDocumentReaderFrame" title="PDF document reader" class="hidden w-full h-full bg-white"></iframe>
+        <div id="oaDocumentReaderDocx" class="hidden min-h-full p-3 sm:p-6 bg-zinc-800"></div>
+      </div>
+    </section>
+  </div>
+  <!-- ===== ONAIR DOCUMENT READER: HTML END ===== -->
+
   <!-- ===== ONAIR FILES MANAGER MODULE: HTML START ===== -->
   <div id="oaFilesManagerModal" class="fixed inset-0 z-[90] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
     <section class="w-full max-w-5xl h-[92dvh] max-h-[94dvh] min-h-0 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
@@ -700,7 +715,7 @@
       <details class="mx-3 sm:mx-4 mb-3 rounded-lg border border-violet-800/70 bg-violet-950/20 p-3">
         <summary class="cursor-pointer select-none text-xs font-semibold text-violet-200">＋ Import a document (PDF / DOCX)<span class="block mt-1 text-[11px] font-normal text-zinc-400">Weather reports, flight lists and Word documents</span></summary>
         <div class="pt-3 space-y-2">
-        <input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" />
+        <div class="flex flex-wrap items-center gap-2"><input id="oaDocumentImportInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="min-w-0 flex-1 block w-full text-xs text-zinc-300 file:mr-2 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200" /><button id="oaDocumentReaderOpen" type="button" disabled class="px-3 py-2 rounded bg-sky-700 disabled:opacity-40 text-xs font-semibold text-white">Open reader</button></div>
         <label class="flex items-center gap-2 text-[11px] text-zinc-300"><input id="oaDocumentUseOcr" type="checkbox" checked class="rounded"/> Automatically OCR scanned or image-only PDF pages (English)</label>
         <p id="oaDocumentImportStatus" class="text-[11px] text-zinc-400" aria-live="polite">PDF, DOCX and scanned PDF pages supported. OCR requires an internet connection on first use.</p>
         <textarea id="oaDocumentImportPreview" rows="7" placeholder="Extracted document text will appear here…" class="hidden w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-xs text-zinc-200 font-mono"></textarea>
@@ -2355,14 +2370,17 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
 
     // ===== ONAIR DOCUMENT IMPORT MODULE: START =====
     let oaImportedDocumentText = '';
+    let oaSelectedDocumentFile = null;
+    let oaDocumentReaderUrl = null;
     let oaImportedDocumentName = '';
     const oaDocumentLibraries = {
       pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
       docx: 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js',
-      ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
+      ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+      docxPreview: 'https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js'
     };
     function oaLoadDocumentLibrary(kind) {
-      const globalName = kind === 'pdf' ? 'pdfjsLib' : kind === 'docx' ? 'mammoth' : 'Tesseract';
+      const globalName = kind === 'pdf' ? 'pdfjsLib' : kind === 'docx' ? 'mammoth' : kind === 'ocr' ? 'Tesseract' : 'docx';
       if (window[globalName]) return Promise.resolve(window[globalName]);
       if (window['oaLoading_' + kind]) return window['oaLoading_' + kind];
       window['oaLoading_' + kind] = new Promise((resolve, reject) => {
@@ -2470,6 +2488,9 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     }
     async function oaHandleDocumentImport(file) {
       if (!file) return;
+      oaSelectedDocumentFile = file;
+      const readerButton = document.getElementById('oaDocumentReaderOpen');
+      if (readerButton) readerButton.disabled = false;
       const preview = document.getElementById('oaDocumentImportPreview');
       const insert = document.getElementById('oaDocumentImportInsert');
       oaImportedDocumentText = ''; oaImportedDocumentName = file.name;
@@ -2489,6 +2510,59 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         oaSetDocumentImportStatus(error.message || 'Could not read this document.', true);
       }
     }
+    async function oaOpenDocumentReader() {
+      const file = oaSelectedDocumentFile;
+      if (!file) { oaSetDocumentImportStatus('Choose a PDF or DOCX file first.', true); return; }
+      const modal = document.getElementById('oaDocumentReaderModal');
+      const title = document.getElementById('oaDocumentReaderTitle');
+      const frame = document.getElementById('oaDocumentReaderFrame');
+      const docxHost = document.getElementById('oaDocumentReaderDocx');
+      if (!modal || !title || !frame || !docxHost) return;
+      title.textContent = file.name;
+      frame.classList.add('hidden'); docxHost.classList.add('hidden');
+      docxHost.innerHTML = '';
+      modal.classList.remove('hidden');
+      const ext = file.name.split('.').pop().toLowerCase();
+      try {
+        if (ext === 'pdf' || file.type === 'application/pdf') {
+          if (oaDocumentReaderUrl) URL.revokeObjectURL(oaDocumentReaderUrl);
+          oaDocumentReaderUrl = URL.createObjectURL(file);
+          frame.src = oaDocumentReaderUrl;
+          frame.classList.remove('hidden');
+        } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+          oaSetDocumentImportStatus('Opening Word document reader…');
+          const script = await oaLoadDocumentLibrary('docxPreview');
+          if (!script || typeof script.renderAsync !== 'function') throw new Error('The Word document reader did not initialise.');
+          docxHost.classList.remove('hidden');
+          await script.renderAsync(await file.arrayBuffer(), docxHost, null, {
+            className: 'oa-docx-reader',
+            inWrapper: true,
+            ignoreWidth: false,
+            ignoreHeight: false,
+            ignoreFonts: false,
+            breakPages: true,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true,
+            renderEndnotes: true
+          });
+        } else {
+          throw new Error('The reader supports PDF and DOCX files.');
+        }
+      } catch (error) {
+        closeDocumentReader();
+        oaSetDocumentImportStatus(error.message || 'Could not open the document reader.', true);
+      }
+    }
+    function closeDocumentReader() {
+      const modal = document.getElementById('oaDocumentReaderModal');
+      const frame = document.getElementById('oaDocumentReaderFrame');
+      const host = document.getElementById('oaDocumentReaderDocx');
+      if (frame) { frame.src = 'about:blank'; frame.classList.add('hidden'); }
+      if (host) { host.innerHTML = ''; host.classList.add('hidden'); }
+      if (modal) modal.classList.add('hidden');
+      if (oaDocumentReaderUrl) { URL.revokeObjectURL(oaDocumentReaderUrl); oaDocumentReaderUrl = null; }
+    }
     function oaInsertImportedDocument() {
       const preview = document.getElementById('oaDocumentImportPreview');
       const text = (preview?.value || oaImportedDocumentText).trim();
@@ -2506,6 +2580,8 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     document.addEventListener('change', event => { if (event.target?.id === 'oaDocumentImportInput') oaHandleDocumentImport(event.target.files?.[0]); });
     document.addEventListener('click', event => {
       if (event.target?.id === 'oaDocumentImportInsert') oaInsertImportedDocument();
+      if (event.target?.id === 'oaDocumentReaderOpen') oaOpenDocumentReader();
+      if (event.target?.id === 'oaDocumentReaderClose') closeDocumentReader();
       if (event.target?.id === 'oaDocumentImportClear') {
         oaImportedDocumentText = ''; oaImportedDocumentName = '';
         const p = document.getElementById('oaDocumentImportPreview'); if (p) { p.value = ''; p.classList.add('hidden'); }

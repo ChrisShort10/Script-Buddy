@@ -2324,10 +2324,19 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     }
 
     function reorderBlockByDrop(fromId,toId) {
-      const hour=getActiveHour();if(!hour||fromId==null||fromId===toId)return;
+      const hour=getActiveHour();if(!hour||!Array.isArray(hour.blocks)||fromId==null||String(fromId)===String(toId))return;
       const columns=Math.max(1,Math.min(3,Number(appState.blockColumns||1)));
       const target=hour.blocks.find(b=>String(b.id)===String(toId));
-      if(!target)return;
+      const source=hour.blocks.find(b=>String(b.id)===String(fromId));
+      if(!target||!source)return;
+      if(columns<=1){
+        const from=hour.blocks.indexOf(source),to=hour.blocks.indexOf(target);
+        if(from<0||to<0)return;
+        hour.blocks.splice(from,1);
+        const adjustedTarget=hour.blocks.findIndex(b=>String(b.id)===String(toId));
+        hour.blocks.splice(Math.max(0,adjustedTarget),0,source);
+        selectedBlockId=source.id;saveAndSync();render();scrollToBlockAfterRender(source.id);return;
+      }
       const targetCol=Number.isInteger(Number(target.columnIndex))?Number(target.columnIndex):0;
       const bucket=hour.blocks.filter(b=>(Number.isInteger(Number(b.columnIndex))?Number(b.columnIndex):0)===targetCol);
       bucket.sort((a,b)=>(Number.isInteger(Number(a.columnOrder))?Number(a.columnOrder):hour.blocks.indexOf(a))-(Number.isInteger(Number(b.columnOrder))?Number(b.columnOrder):hour.blocks.indexOf(b)));

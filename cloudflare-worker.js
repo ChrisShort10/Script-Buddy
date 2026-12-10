@@ -543,7 +543,9 @@ async function listDocumentsFromGitHub(env) {
         ? item.name.replace(/\.docx$/i, '.preview.pdf')
         : item.name;
       const preview = byName.get(previewName);
-      const previewPath = preview?.path || item.path;
+      const previewPath = isDocx
+        ? (preview?.path || null)
+        : item.path;
 
       return {
         id: item.path,
@@ -556,7 +558,7 @@ async function listDocumentsFromGitHub(env) {
         addedAt: Number((item.name.match(/^(\d{10,})-/) || [])[1]) || null,
         url: documentRawUrl(item.path, env),
         previewPath,
-        previewUrl: documentRawUrl(previewPath, env)
+        previewUrl: previewPath ? documentRawUrl(previewPath, env) : null
       };
     });
 }

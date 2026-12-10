@@ -63,7 +63,7 @@ Test with a small DOCX first:
 ## Notes and limits
 
 - DOCX conversion requires a working CloudConvert account and available conversion credits.
-- The Worker accepts DOCX/PDF uploads up to 25 MB. Converted PDFs are limited to 40 MB.
+- The Worker accepts DOCX/PDF uploads up to 25 MB. Converted PDFs are limited to 20 MB.
 - The Worker waits for CloudConvert to finish the conversion; unusually slow jobs may time out and need to be retried.
 - The generated PDF is a reading copy. The original DOCX is retained unchanged.
 - Conversion can alter layout slightly depending on fonts, embedded objects, and Word-specific features.

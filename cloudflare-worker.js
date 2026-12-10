@@ -22,7 +22,7 @@
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
-const MAX_CONVERTED_PDF_BYTES = 40 * 1024 * 1024;
+const MAX_CONVERTED_PDF_BYTES = 20 * 1024 * 1024;
 const DOCUMENT_FOLDER = 'onair-documents';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);

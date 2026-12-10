@@ -585,7 +585,7 @@
         </div>
         <div class="text-[11px] text-zinc-500 flex items-end pb-2">Use a fixed duration for music, adverts and other timed assets; spoken links are estimated at ${WPM} words per minute.</div>
       </div>
-      <div id="oaDocumentBlockControls" class="hidden rounded-lg border border-sky-800/70 bg-sky-950/20 p-3 space-y-2"><label class="block text-[11px] text-sky-200">Linked document</label><select id="oaDocumentBlockSelect" class="w-full bg-zinc-950 border border-zinc-700 rounded px-3 py-2 text-sm text-white"><option value="">Choose a document…</option></select><p class="text-[10px] text-zinc-400">Opens the original PDF or Word document in the built-in reader without converting it.</p><button type="button" onclick="openFilesManager(false)" class="px-3 py-2 rounded bg-zinc-800 text-xs text-sky-200">Manage documents…</button></div>
+      <div id="oaDocumentBlockControls" class="hidden rounded-lg border border-sky-800/70 bg-sky-950/20 p-3 space-y-2"><label class="block text-[11px] text-sky-200">Linked document</label><select id="oaDocumentBlockSelect" class="w-full bg-zinc-950 border border-zinc-700 rounded px-3 py-2 text-sm text-white"><option value="">Choose a document…</option></select><p class="text-[10px] text-zinc-400">PDF files open directly. Word files open as converted PDF reading copies; the original DOCX is retained.</p><button type="button" onclick="openFilesManager(false)" class="px-3 py-2 rounded bg-zinc-800 text-xs text-sky-200">Manage documents…</button></div>
       <!-- Manual Duration Override Controls -->
       <div class="bg-zinc-950 p-3 rounded-lg border border-zinc-800 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -2404,6 +2404,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     let oaImportedDocumentText = '';
     let oaSelectedDocumentFile = null;
     let oaDocumentReaderUrl = null;
+    let oaDocumentReaderTitleOverride = '';
     let oaImportedDocumentName = '';
     const oaDocumentLibraries = {
       pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -2550,7 +2551,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       const frame = document.getElementById('oaDocumentReaderFrame');
       const docxHost = document.getElementById('oaDocumentReaderDocx');
       if (!modal || !title || !frame || !docxHost) return;
-      title.textContent = file.name;
+      title.textContent = oaDocumentReaderTitleOverride || file.name;
       frame.classList.add('hidden'); docxHost.classList.add('hidden');
       docxHost.innerHTML = '';
       modal.classList.remove('hidden');
@@ -2593,6 +2594,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       if (frame) { frame.src = 'about:blank'; frame.classList.add('hidden'); }
       if (host) { host.innerHTML = ''; host.classList.add('hidden'); }
       if (modal) modal.classList.add('hidden');
+      oaDocumentReaderTitleOverride = '';
       if (oaDocumentReaderUrl) { URL.revokeObjectURL(oaDocumentReaderUrl); oaDocumentReaderUrl = null; }
     }
     function oaInsertImportedDocument() {
@@ -2681,10 +2683,34 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
     async function oaOpenLibraryDocument(id){
       try{
         let item=oaDocumentCache.find(x=>x.id===id);if(!item)item=await oaDocStore('get',id);if(!item)throw new Error('Document not found.');
-        let blob=item.blob;if(!blob&&item.url){const r=await fetch(item.url);if(!r.ok)throw new Error('Could not download document.');blob=await r.blob();}
+        let blob=item.blob;
+        if(!blob&&item.url){const r=await fetch(item.url);if(!r.ok)throw new Error('Could not download document.');blob=await r.blob();}
         if(!blob)throw new Error('This temporary document is stored on another device or is no longer available.');
-        oaSelectedDocumentFile=new File([blob],item.name,{type:item.type||blob.type});await oaOpenDocumentReader();
-      }catch(e){alert(e.message||'Could not open document.');}
+        const isDocx=/\.docx$/i.test(item.name)||String(item.type||'').includes('wordprocessingml');
+        if(isDocx){
+          let pdfBlob=item.previewBlob||null;
+          if(!pdfBlob&&item.previewUrl){
+            const r=await fetch(item.previewUrl);if(!r.ok)throw new Error('Could not download the PDF reading copy.');
+            pdfBlob=await r.blob();
+          }
+          if(!pdfBlob){
+            oaDocStatus('Converting Word document to PDF…');
+            const token=await oaDocToken(),form=new FormData();form.append('file',blob,item.name);
+            const response=await fetch(ONAIR_DOCUMENT_API+'/preview',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
+            if(!response.ok){const err=await response.json().catch(()=>({}));throw new Error(err.error||'DOCX-to-PDF conversion failed.');}
+            pdfBlob=await response.blob();
+            if(item.storage==='temporary'){item.previewBlob=pdfBlob;await oaDocStore('put',item);}
+          }
+          if(!pdfBlob||!pdfBlob.size)throw new Error('The PDF conversion returned an empty file.');
+          oaSelectedDocumentFile=new File([pdfBlob],item.name.replace(/\.docx$/i,'.pdf'),{type:'application/pdf'});
+          oaDocumentReaderTitleOverride=item.name+' · PDF reading copy';
+        }else{
+          oaSelectedDocumentFile=new File([blob],item.name,{type:item.type||blob.type});
+          oaDocumentReaderTitleOverride='';
+        }
+        await oaOpenDocumentReader();
+        oaDocStatus(isDocx?'Opened the converted PDF reading copy. The original DOCX is retained.':'Opened '+item.name+'.');
+      }catch(e){oaDocumentReaderTitleOverride='';alert(e.message||'Could not open document.');}
     }
     async function oaMakeDocumentPermanent(id){
       const item=await oaDocStore('get',id);if(!item?.blob)return oaDocStatus('Temporary file not found.',true);

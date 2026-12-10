@@ -2563,22 +2563,34 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           frame.src = oaDocumentReaderUrl;
           frame.classList.remove('hidden');
         } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-          oaSetDocumentImportStatus('Opening Word document reader…');
-          const script = await oaLoadDocumentLibrary('docxPreview');
-          if (!script || typeof script.renderAsync !== 'function') throw new Error('The Word document reader did not initialise.');
-          docxHost.classList.remove('hidden');
-          await script.renderAsync(await file.arrayBuffer(), docxHost, null, {
-            className: 'oa-docx-reader',
-            inWrapper: true,
-            ignoreWidth: false,
-            ignoreHeight: false,
-            ignoreFonts: false,
-            breakPages: true,
-            renderHeaders: true,
-            renderFooters: true,
-            renderFootnotes: true,
-            renderEndnotes: true
+          oaSetDocumentImportStatus('Converting Word document to PDF…');
+          const token = await oaDocToken();
+          const form = new FormData();
+          form.append('file', file, file.name);
+          const response = await fetch(ONAIR_DOCUMENT_API + '/preview', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token },
+            body: form
           });
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            throw new Error(err.error || 'DOCX-to-PDF conversion failed.');
+          }
+          const pdfBlob = await response.blob();
+          const signature = new Uint8Array(await pdfBlob.slice(0, 5).arrayBuffer());
+          if (String.fromCharCode(...signature) !== '%PDF-') {
+            throw new Error('The conversion service did not return a valid PDF.');
+          }
+          oaSelectedDocumentFile = new File(
+            [pdfBlob],
+            file.name.replace(/\\.docx$/i, '.pdf'),
+            { type: 'application/pdf' }
+          );
+          oaDocumentReaderTitleOverride = file.name + ' · PDF reading copy';
+          if (oaDocumentReaderUrl) URL.revokeObjectURL(oaDocumentReaderUrl);
+          oaDocumentReaderUrl = URL.createObjectURL(oaSelectedDocumentFile);
+          frame.src = oaDocumentReaderUrl;
+          frame.classList.remove('hidden');
         } else {
           throw new Error('The reader supports PDF and DOCX files.');
         }

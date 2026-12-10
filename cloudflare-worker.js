@@ -7,9 +7,8 @@
  *
  * DOCUMENTS:
  *   GET /documents         List permanent documents
- *   POST /documents        Store PDF or DOCX + PDF reading copy
- *   POST /documents/preview Convert temporary DOCX to PDF (not stored)
- *   DELETE /documents      Delete document and its paired reading copy
+ *   POST /documents        Store original PDF or DOCX
+ *   DELETE /documents      Delete document and any legacy paired reading copy
  *
  * Worker variables:
  *   GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH, IMAGE_FOLDER,
@@ -17,12 +16,10 @@
  *
  * Worker secrets:
  *   GITHUB_TOKEN
- *   CLOUDCONVERT_API_KEY
  */
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
-const MAX_CONVERTED_PDF_BYTES = 20 * 1024 * 1024;
 const DOCUMENT_FOLDER = 'onair-documents';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -326,137 +323,7 @@ async function deleteGitHubDocumentPath(path, env) {
 }
 
 
-/* CLOUDCONVERT DOCX-TO-PDF CONVERSION
- *
- * Uses CloudConvert's import/upload task, not base64 import, so DOCX
- * files larger than 10 MB are supported. The API key exists only in
- * the Worker secret CLOUDCONVERT_API_KEY.
- */
-
-async function convertDocxToPdf(file, env) {
-  if (!env.CLOUDCONVERT_API_KEY) {
-    throw new Error('DOCX conversion is not configured. Add the CLOUDCONVERT_API_KEY Worker secret.');
-  }
-
-  const createResponse = await fetch('https://api.cloudconvert.com/v2/jobs', {
-    method: 'POST',
-    headers: {
-      'Authorization': 'Bearer ' + env.CLOUDCONVERT_API_KEY,
-      'Content-Type': 'application/json',
-      'Accept': 'application/json'
-    },
-    body: JSON.stringify({
-      tasks: {
-        'upload-docx': { operation: 'import/upload' },
-        'convert-docx': {
-          operation: 'convert',
-          input: 'upload-docx',
-          input_format: 'docx',
-          output_format: 'pdf'
-        },
-        'export-pdf': {
-          operation: 'export/url',
-          input: 'convert-docx'
-        }
-      }
-    }),
-    signal: AbortSignal.timeout(20000)
-  });
-
-  const created = await createResponse.json().catch(() => ({}));
-  if (!createResponse.ok || !created.data?.id) {
-    throw new Error(created.message || created.data?.message || 'CloudConvert could not start the conversion job.');
-  }
-
-  const jobId = created.data.id;
-  const uploadTask = (created.data.tasks || []).find(task =>
-    task.name === 'upload-docx' || task.operation === 'import/upload'
-  );
-  const uploadFormInfo = uploadTask?.result?.form;
-
-  if (!uploadFormInfo?.url || !uploadFormInfo?.parameters) {
-    throw new Error('CloudConvert did not return an upload form for the DOCX file.');
-  }
-
-  const uploadForm = new FormData();
-  for (const [key, value] of Object.entries(uploadFormInfo.parameters)) {
-    uploadForm.append(key, String(value));
-  }
-  uploadForm.append('file', file, file.name || 'document.docx');
-
-  const uploaded = await fetch(uploadFormInfo.url, {
-    method: 'POST',
-    body: uploadForm,
-    signal: AbortSignal.timeout(60000)
-  });
-  if (!uploaded.ok) {
-    throw new Error('CloudConvert rejected the DOCX upload (HTTP ' + uploaded.status + ').');
-  }
-
-  let completedJob = null;
-  for (let attempt = 0; attempt < 55; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    const statusResponse = await fetch(
-      'https://api.cloudconvert.com/v2/jobs/' + encodeURIComponent(jobId),
-      {
-        headers: {
-          'Authorization': 'Bearer ' + env.CLOUDCONVERT_API_KEY,
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(15000)
-      }
-    );
-    const statusData = await statusResponse.json().catch(() => ({}));
-
-    if (!statusResponse.ok) {
-      throw new Error(statusData.message || 'Could not check CloudConvert conversion status.');
-    }
-
-    const job = statusData.data;
-    if (job?.status === 'error') {
-      const failed = (job.tasks || []).find(task => task.status === 'error');
-      throw new Error(failed?.message || 'CloudConvert could not convert this DOCX file.');
-    }
-    if (job?.status === 'finished') {
-      completedJob = job;
-      break;
-    }
-  }
-
-  if (!completedJob) {
-    throw new Error('DOCX conversion is taking too long. Please try again in a moment.');
-  }
-
-  const exportTask = (completedJob.tasks || []).find(task =>
-    task.name === 'export-pdf' || task.operation === 'export/url'
-  );
-  const exportUrl = exportTask?.result?.files?.[0]?.url;
-  if (!exportUrl) {
-    throw new Error('CloudConvert finished, but did not provide a PDF download URL.');
-  }
-
-  const pdfResponse = await fetch(exportUrl, {
-    signal: AbortSignal.timeout(30000)
-  });
-  if (!pdfResponse.ok) {
-    throw new Error('Could not download the converted PDF from CloudConvert.');
-  }
-
-  const pdfBytes = await readLimitedBody(
-    pdfResponse,
-    MAX_CONVERTED_PDF_BYTES,
-    'Converted PDF'
-  );
-  if (String.fromCharCode(...pdfBytes.subarray(0, 5)) !== '%PDF-') {
-    throw new Error('CloudConvert returned a file that is not a valid PDF.');
-  }
-
-  return pdfBytes;
-}
-
-
-/* DOCUMENT API */
+/* DOCUMENT API *//* DOCUMENT API */
 
 async function uploadPermanentDocument(file, env) {
   if (!DOCUMENT_TYPES.has(file.type)) {
@@ -484,37 +351,15 @@ async function uploadPermanentDocument(file, env) {
     env
   );
 
-  let previewPath = originalPath;
-  let previewUrl = documentRawUrl(originalPath, env);
-
-  if (detected === DOCX_TYPE) {
-    try {
-      const pdfBytes = await convertDocxToPdf(file, env);
-      previewPath = stem + '.preview.pdf';
-      await uploadDocumentBytesToGitHub(
-        pdfBytes,
-        previewPath,
-        'Add PDF reading copy for ' + baseName,
-        env
-      );
-      previewUrl = documentRawUrl(previewPath, env);
-    } catch (error) {
-      // Avoid leaving an orphaned DOCX if conversion fails.
-      try { await deleteGitHubDocumentPath(originalPath, env); } catch (_) {}
-      throw error;
-    }
-  }
-
   return {
+    id: originalPath,  return {
     id: originalPath,
     path: originalPath,
     name: originalPath.split('/').pop(),
     type: detected,
     size: originalBytes.length,
     addedAt: Date.now(),
-    url: documentRawUrl(originalPath, env),
-    previewPath,
-    previewUrl
+    url: documentRawUrl(originalPath, env)
   };
 }
 
@@ -529,39 +374,20 @@ async function listDocumentsFromGitHub(env) {
   if (!response.ok) throw new Error(result.message || 'Could not list permanent documents.');
   if (!Array.isArray(result)) return [];
 
-  const files = result.filter(item => item.type === 'file');
-  const byName = new Map(files.map(item => [item.name, item]));
-
-  return files
-    .filter(item =>
-      /\.(pdf|docx)$/i.test(item.name) &&
-      !/\.preview\.pdf$/i.test(item.name)
-    )
-    .map(item => {
-      const isDocx = /\.docx$/i.test(item.name);
-      const previewName = isDocx
-        ? item.name.replace(/\.docx$/i, '.preview.pdf')
-        : item.name;
-      const preview = byName.get(previewName);
-      const previewPath = isDocx
-        ? (preview?.path || null)
-        : item.path;
-
-      return {
-        id: item.path,
-        path: item.path,
-        name: item.name,
-        type: isDocx
-          ? DOCX_TYPE
-          : 'application/pdf',
-        size: item.size,
-        addedAt: Number((item.name.match(/^(\d{10,})-/) || [])[1]) || null,
-        url: documentRawUrl(item.path, env),
-        previewPath,
-        previewUrl: previewPath ? documentRawUrl(previewPath, env) : null
-      };
-    });
+  return result
+    .filter(item => item.type === 'file' && /\.(pdf|docx)$/i.test(item.name) && !/\.preview\.pdf$/i.test(item.name))
+    .map(item => ({
+      id: item.path,
+      path: item.path,
+      name: item.name,
+      type: /\.docx$/i.test(item.name) ? DOCX_TYPE : 'application/pdf',
+      size: item.size,
+      addedAt: Number((item.name.match(/^(\d{10,})-/) || [])[1]) || null,
+      url: documentRawUrl(item.path, env)
+    }));
 }
+
+async function deletePermanentDocument}
 
 async function deletePermanentDocument(pathValue, env) {
   const folder = DOCUMENT_FOLDER + '/';
@@ -576,11 +402,11 @@ async function deletePermanentDocument(pathValue, env) {
     throw new Error('Invalid document path.');
   }
 
-  // Delete the original, then its generated PDF reading copy if it is DOCX.
+  // Also remove a legacy generated reading copy, if one exists.
   await deleteGitHubDocumentPath(pathValue, env);
   if (/\.docx$/i.test(pathValue)) {
-    const previewPath = pathValue.replace(/\.docx$/i, '.preview.pdf');
-    await deleteGitHubDocumentPath(previewPath, env);
+    const legacyPreviewPath = pathValue.replace(/\.docx$/i, '.preview.pdf');
+    await deleteGitHubDocumentPath(legacyPreviewPath, env);
   }
   return { deleted: true, path: pathValue };
 }
@@ -628,8 +454,7 @@ export default {
     if (
       pathname !== '/' &&
       pathname !== '/import-url' &&
-      pathname !== '/documents' &&
-      pathname !== '/documents/preview'
+      pathname !== '/documents'
     ) {
       return json({ error: 'Not found' }, 404, cors);
     }
@@ -649,25 +474,7 @@ export default {
         return json(result, 200, cors);
       }
 
-      if (pathname === '/documents/preview' && request.method === 'POST') {
-        const form = await request.formData();
-        const file = await getDocumentFile(form);
-        if (file.type !== DOCX_TYPE) {
-          throw new Error('Only DOCX files need conversion. PDFs can be opened directly.');
-        }
-        const pdfBytes = await convertDocxToPdf(file, env);
-        return new Response(pdfBytes, {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/pdf',
-            'Content-Disposition': 'inline; filename="document-reading-copy.pdf"',
-            'Cache-Control': 'no-store',
-            ...cors
-          }
-        });
-      }
-
-      if (pathname === '/documents' && request.method === 'POST') {
+      if (pathname === '/documents' && request.method === 'POST') {      if (pathname === '/documents' && request.method === 'POST') {
         const form = await request.formData();
         const file = await getDocumentFile(form);
         const saved = await uploadPermanentDocument(file, env);

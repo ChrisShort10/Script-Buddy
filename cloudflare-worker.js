@@ -352,7 +352,6 @@ async function uploadPermanentDocument(file, env) {
   );
 
   return {
-    id: originalPath,  return {
     id: originalPath,
     path: originalPath,
     name: originalPath.split('/').pop(),
@@ -386,8 +385,6 @@ async function listDocumentsFromGitHub(env) {
       url: documentRawUrl(item.path, env)
     }));
 }
-
-async function deletePermanentDocument}
 
 async function deletePermanentDocument(pathValue, env) {
   const folder = DOCUMENT_FOLDER + '/';

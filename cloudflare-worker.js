@@ -471,7 +471,7 @@ export default {
         return json(result, 200, cors);
       }
 
-      if (pathname === '/documents' && request.method === 'POST') {      if (pathname === '/documents' && request.method === 'POST') {
+      if (pathname === '/documents' && request.method === 'POST') {
         const form = await request.formData();
         const file = await getDocumentFile(form);
         const saved = await uploadPermanentDocument(file, env);

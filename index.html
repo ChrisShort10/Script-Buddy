@@ -237,6 +237,12 @@
 #mainWorkspace.oa-wide-block-layout #blocksContainer{width:100%;max-width:none;}
 #mainWorkspace.oa-wide-block-layout #blocksContainer.oa-columns-2{grid-template-columns:repeat(2,minmax(0,1fr))!important;}
 #mainWorkspace.oa-wide-block-layout #blocksContainer.oa-columns-3{grid-template-columns:repeat(3,minmax(0,1fr))!important;}
+    /* Native DOCX reader page layout */
+    #oaDocumentReaderDocx { color:#18181b; background:#52525b; }
+    #oaDocumentReaderDocx .docx-wrapper { background:#52525b; padding:18px 0; }
+    #oaDocumentReaderDocx .docx { margin:0 auto 18px; box-shadow:0 4px 18px #0008; }
+    #oaDocumentReaderDocx img { max-width:100%; }
+    @media(max-width:700px){#oaDocumentReaderDocx .docx-wrapper{padding:8px 0}#oaDocumentReaderDocx .docx{margin-bottom:10px}}
   </style>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
@@ -2413,7 +2419,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       docxPreview: 'https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js'
     };
     function oaLoadDocumentLibrary(kind) {
-      const globalName = kind === 'pdf' ? 'pdfjsLib' : kind === 'docx' ? 'mammoth' : kind === 'ocr' ? 'Tesseract' : 'docx';
+      const globalName = kind === 'pdf' ? 'pdfjsLib' : kind === 'docx' ? 'mammoth' : kind === 'ocr' ? 'Tesseract' : kind === 'docxPreview' ? 'docx' : kind;
       if (window[globalName]) return Promise.resolve(window[globalName]);
       if (window['oaLoading_' + kind]) return window['oaLoading_' + kind];
       window['oaLoading_' + kind] = new Promise((resolve, reject) => {
@@ -2553,7 +2559,7 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
       if (!modal || !title || !frame || !docxHost) return;
       title.textContent = oaDocumentReaderTitleOverride || file.name;
       frame.classList.add('hidden'); docxHost.classList.add('hidden');
-      docxHost.innerHTML = '';
+      docxHost.replaceChildren();
       modal.classList.remove('hidden');
       const ext = file.name.split('.').pop().toLowerCase();
       try {
@@ -2563,34 +2569,21 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
           frame.src = oaDocumentReaderUrl;
           frame.classList.remove('hidden');
         } else if (ext === 'docx' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-          oaSetDocumentImportStatus('Converting Word document to PDF…');
-          const token = await oaDocToken();
-          const form = new FormData();
-          form.append('file', file, file.name);
-          const response = await fetch(ONAIR_DOCUMENT_API + '/preview', {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + token },
-            body: form
+          oaSetDocumentImportStatus('Opening Word document…');
+          const renderer = await oaLoadDocumentLibrary('docxPreview');
+          docxHost.classList.remove('hidden');
+          await renderer.renderAsync(file, docxHost, null, {
+            className: 'oa-docx-render',
+            inWrapper: true,
+            ignoreWidth: false,
+            ignoreHeight: false,
+            ignoreFonts: false,
+            breakPages: true,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true,
+            renderEndnotes: true
           });
-          if (!response.ok) {
-            const err = await response.json().catch(() => ({}));
-            throw new Error(err.error || 'DOCX-to-PDF conversion failed.');
-          }
-          const pdfBlob = await response.blob();
-          const signature = new Uint8Array(await pdfBlob.slice(0, 5).arrayBuffer());
-          if (String.fromCharCode(...signature) !== '%PDF-') {
-            throw new Error('The conversion service did not return a valid PDF.');
-          }
-          oaSelectedDocumentFile = new File(
-            [pdfBlob],
-            file.name.replace(/\\.docx$/i, '.pdf'),
-            { type: 'application/pdf' }
-          );
-          oaDocumentReaderTitleOverride = file.name + ' · PDF reading copy';
-          if (oaDocumentReaderUrl) URL.revokeObjectURL(oaDocumentReaderUrl);
-          oaDocumentReaderUrl = URL.createObjectURL(oaSelectedDocumentFile);
-          frame.src = oaDocumentReaderUrl;
-          frame.classList.remove('hidden');
         } else {
           throw new Error('The reader supports PDF and DOCX files.');
         }
@@ -2698,37 +2691,15 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
         let blob=item.blob;
         if(!blob&&item.url){const r=await fetch(item.url);if(!r.ok)throw new Error('Could not download document.');blob=await r.blob();}
         if(!blob)throw new Error('This temporary document is stored on another device or is no longer available.');
-        const isDocx=/\.docx$/i.test(item.name)||String(item.type||'').includes('wordprocessingml');
-        if(isDocx){
-          let pdfBlob=item.previewBlob||null;
-          if(!pdfBlob&&item.previewUrl){
-            const r=await fetch(item.previewUrl);if(!r.ok)throw new Error('Could not download the PDF reading copy.');
-            pdfBlob=await r.blob();
-          }
-          if(!pdfBlob){
-            oaDocStatus('Converting Word document to PDF…');
-            const token=await oaDocToken(),form=new FormData();form.append('file',blob,item.name);
-            const response=await fetch(ONAIR_DOCUMENT_API+'/preview',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
-            if(!response.ok){const err=await response.json().catch(()=>({}));throw new Error(err.error||'DOCX-to-PDF conversion failed.');}
-            pdfBlob=await response.blob();
-            if(item.storage==='temporary'){item.previewBlob=pdfBlob;await oaDocStore('put',item);}
-          }
-          if(!pdfBlob||!pdfBlob.size)throw new Error('The PDF conversion returned an empty file.');
-          const pdfSignature=new Uint8Array(await pdfBlob.slice(0,5).arrayBuffer());
-          if(String.fromCharCode(...pdfSignature)!=='%PDF-')throw new Error('The document service did not return a valid PDF reading copy.');
-          oaSelectedDocumentFile=new File([pdfBlob],item.name.replace(/\.docx$/i,'.pdf'),{type:'application/pdf'});
-          oaDocumentReaderTitleOverride=item.name+' · PDF reading copy';
-        }else{
-          oaSelectedDocumentFile=new File([blob],item.name,{type:item.type||blob.type});
-          oaDocumentReaderTitleOverride='';
-        }
+        oaSelectedDocumentFile=new File([blob],item.name,{type:item.type||blob.type});
+        oaDocumentReaderTitleOverride='';
         await oaOpenDocumentReader();
-        oaDocStatus(isDocx?'Opened the converted PDF reading copy. The original DOCX is retained.':'Opened '+item.name+'.');
+        oaDocStatus('Opened '+item.name+' in the document reader.');
       }catch(e){oaDocumentReaderTitleOverride='';alert(e.message||'Could not open document.');}
     }
     async function oaMakeDocumentPermanent(id){
       const item=await oaDocStore('get',id);if(!item?.blob)return oaDocStatus('Temporary file not found.',true);
-      try{oaDocStatus(/\.docx$/i.test(item.name)?'Uploading original and preparing PDF reading copy…':'Uploading PDF to GitHub…');const token=await oaDocToken();const form=new FormData();form.append('file',item.blob,item.name);
+      try{oaDocStatus(/\.docx$/i.test(item.name)?'Uploading original DOCX to GitHub…':'Uploading PDF to GitHub…');const token=await oaDocToken();const form=new FormData();form.append('file',item.blob,item.name);
         const response=await fetch(ONAIR_DOCUMENT_API,{method:'POST',headers:{Authorization:'Bearer '+token},body:form});
         const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Upload failed.');const permanentId=data.id||data.path;if(permanentId){(appState.shows||[]).forEach(sh=>(sh.hours||[]).forEach(hr=>(hr.blocks||[]).forEach(block=>{if(block.documentId===id)block.documentId=permanentId;})));saveAndSync();}await oaDocStore('delete',id);await oaRefreshDocumentLibrary();oaDocStatus(item.name+' is now permanent.');
       }catch(e){oaDocStatus(e.message||'Could not upload document.',true);}

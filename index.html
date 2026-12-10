@@ -2702,6 +2702,8 @@ Your current ${currentCount} show(s) will be backed up locally first, then repla
             if(item.storage==='temporary'){item.previewBlob=pdfBlob;await oaDocStore('put',item);}
           }
           if(!pdfBlob||!pdfBlob.size)throw new Error('The PDF conversion returned an empty file.');
+          const pdfSignature=new Uint8Array(await pdfBlob.slice(0,5).arrayBuffer());
+          if(String.fromCharCode(...pdfSignature)!=='%PDF-')throw new Error('The document service did not return a valid PDF reading copy.');
           oaSelectedDocumentFile=new File([pdfBlob],item.name.replace(/\.docx$/i,'.pdf'),{type:'application/pdf'});
           oaDocumentReaderTitleOverride=item.name+' · PDF reading copy';
         }else{

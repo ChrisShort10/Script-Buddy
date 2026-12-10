@@ -323,7 +323,7 @@ async function deleteGitHubDocumentPath(path, env) {
 }
 
 
-/* DOCUMENT API *//* DOCUMENT API */
+/* DOCUMENT API */
 
 async function uploadPermanentDocument(file, env) {
   if (!DOCUMENT_TYPES.has(file.type)) {
